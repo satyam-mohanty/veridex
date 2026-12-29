@@ -1,368 +1,74 @@
-# 🛡️ Veridex — AI-Powered Phishing Detection System
+# Veridex
 
-> Real-time phishing detection across emails, SMS, and URLs using machine learning, NLP, and explainable AI.
+AI-assisted phishing detection for websites, links, emails, SMS messages and product reviews. Built with a Manifest V3 Chrome extension, FastAPI, scikit-learn and a React dashboard.
 
-![Python](https://img.shields.io/badge/Python-3.11-blue?style=flat-square&logo=python)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?style=flat-square&logo=fastapi)
-![React](https://img.shields.io/badge/React-18-61DAFB?style=flat-square&logo=react)
-![scikit-learn](https://img.shields.io/badge/scikit--learn-1.4-F7931E?style=flat-square&logo=scikit-learn)
-![Chrome Extension](https://img.shields.io/badge/Chrome-Extension-4285F4?style=flat-square&logo=googlechrome)
-![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-
----
-
-## What is Veridex?
-
-Veridex is a full-stack AI cybersecurity tool that detects phishing attacks in real time. It analyzes suspicious emails, SMS messages, and URLs using a trained machine learning pipeline and returns a detailed risk report — including threat category, social engineering tactics used, word-level AI attribution, and embedded URL scanning.
-
-It ships as two products:
-
-- **Web Dashboard** — paste any content and get a full analysis report
-- **Chrome Extension** — runs silently in the background, scanning every site you visit and every Gmail email you open
-
----
+[Overview](#features) · [Get started](#get-started) · [Architecture](docs/ARCHITECTURE.md) · [Contributing](CONTRIBUTING.md) · [Privacy](veridex/public/privacy.html) · [Security](SECURITY.md) · [License](LICENSE)
 
 ## Features
 
-### Core Detection
-- Email phishing detection using Random Forest + TF-IDF
-- SMS phishing (smishing) detection
-- URL phishing detection with 15+ security feature extraction
-- Risk scoring from 0 to 100 with levels: LOW / MEDIUM / HIGH / CRITICAL
+- Automatic current-page and outbound-link checks with risk badges.
+- Gmail/Outlook message annotations, WhatsApp link checks and review annotations on supported pages.
+- Manual URL, email, SMS and review scans, model confidence and expandable reasons.
+- Immediate personal safe-site overrides, Undo and recent local scan history.
+- Persistent feedback in Turso. Global approvals require an owner-reviewed database entry; user votes never approve sites automatically.
+- Redirect checks that validate and pin public IP destinations, with timeouts and incomplete-check reporting.
 
-### Deep Analysis
-- **Social Engineering Detection** — identifies urgency, fear, authority impersonation, scarcity, and reward bait tactics
-- **Threat Categorization** — classifies attack type: Credential Harvesting, Financial Fraud, Malware Delivery, Account Takeover, Prize Scam
-- **Writing Quality Analysis** — detects unusual capitalization, spelling errors, and formality anomalies
-- **Sender Domain Analysis** — checks for brand spoofing, suspicious TLDs, and domain risk patterns
-- **Embedded URL Scanner** — extracts and individually scans every URL found inside an email
+Risk scores and labels are estimates. False positives and false negatives are possible. Do not use Veridex as the sole basis for trusting a website, entering a password or making a payment. Model confidence is not a calibrated probability of safety.
 
-### Explainability (XAI)
-- LIME-based word-level attribution showing exactly which words pushed the model toward phishing
-- Color-coded word chips: red = phishing signal, green = safe signal
-- Human-readable reasons for every decision
+## Get started
 
-### Chrome Extension
-- Auto-scans every URL you visit and updates the toolbar badge
-- Browser notification alerts for HIGH and CRITICAL risk sites
-- Gmail integration — reads opened emails and injects a live Safe / Caution / Suspicious label
-- Manual scan panel in the popup for URL, email, and SMS
-- "Mark as Safe" feedback button to report false positives
+Use Python 3.11 or newer and Node.js 22 for extension checks. Run these from the repository root:
 
----
-
-## System Architecture
-
-```
-User Input (Email / SMS / URL)
-        │
-        ▼
-┌─────────────────────┐
-│   React Dashboard   │  ◄──── Chrome Extension
-│   (Vite + Tailwind) │         (content.js + background.js)
-└────────┬────────────┘
-         │ HTTP (axios)
-         ▼
-┌─────────────────────────────────────────┐
-│         FastAPI Backend                 │
-│                                         │
-│  /scan/email  →  predict_email()        │
-│  /scan/sms    →  predict_sms()          │
-│  /scan/url    →  predict_url()          │
-│  /scan/email/deep →  deep analysis      │
-│  /feedback    →  feedback_log.jsonl     │
-│                                         │
-│  ┌──────────┐  ┌──────────┐            │
-│  │ ML Models│  │   LIME   │            │
-│  │ (sklearn)│  │  (XAI)   │            │
-│  └──────────┘  └──────────┘            │
-│  ┌──────────────────────────┐          │
-│  │  analysis.py             │          │
-│  │  - Social Engineering    │          │
-│  │  - Threat Category       │          │
-│  │  - Writing Quality       │          │
-│  │  - Sender Domain         │          │
-│  │  - URL Extractor         │          │
-│  └──────────────────────────┘          │
-└─────────────────────────────────────────┘
-         │
-         ▼
-┌─────────────────────┐
-│  ML Models (.pkl)   │
-│  - email_model      │
-│  - sms_model        │
-│  - url_model        │
-│  - vectorizers (x3) │
-└─────────────────────┘
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r veridex/backend/requirements.txt httpx
+python -m uvicorn backend.main:app --app-dir veridex --host 127.0.0.1 --port 8000
 ```
 
----
+Open `http://127.0.0.1:8000/docs` for the API. The pinned scikit-learn version must match the saved models. Only load model pickle files from trusted sources: pickle can execute code.
 
-## Project Structure
+For the extension, `veridex-extension/config.js` defines the API origin. The configured HTTPS deployment sends scan content to the maintainer's API. Read the [privacy policy](veridex/public/privacy.html) before enabling automatic scans. To use your own backend, set its public HTTPS origin there, then run:
 
-```
-veridex/
-├── backend/
-│   ├── main.py              # FastAPI app + all endpoints
-│   ├── schemas.py           # Pydantic request/response models
-│   ├── predict.py           # ML model loading + prediction functions
-│   ├── url_features.py      # 15-feature URL security analyzer
-│   ├── explainability.py    # LIME word attribution
-│   ├── analysis.py          # Deep analysis modules
-│   ├── train_models.py      # Model training script
-│   └── requirements.txt
-├── frontend/
-│   ├── src/
-│   │   ├── App.jsx
-│   │   ├── index.css
-│   │   └── components/
-│   │       ├── Header.jsx
-│   │       ├── ScanInput.jsx
-│   │       ├── ResultPanel.jsx
-│   │       ├── RiskMeter.jsx
-│   │       ├── WordExplainer.jsx
-│   │       ├── URLFeatureTable.jsx
-│   │       └── ThreatDashboard.jsx
-│   ├── package.json
-│   └── vite.config.js
-├── veridex-extension/
-│   ├── manifest.json
-│   ├── background.js        # Service worker: URL scanning, notifications
-│   ├── content.js           # Gmail email scanning + badge injection
-│   ├── content.css          # Injected styles
-│   ├── popup/
-│   │   ├── popup.html
-│   │   ├── popup.js
-│   │   └── popup.css
-│   └── icons/
-├── Dockerfile
-├── render.yaml
-├── docker-compose.yml
-└── README.md
+```sh
+sh veridex-extension/package.sh
 ```
 
----
+Load `veridex-extension/` using Chrome → `chrome://extensions` → Developer mode → Load unpacked. The generated `veridex-extension.zip` is a packaging artifact; Chrome's Load unpacked selects a folder. The production packager requires HTTPS. Local backend API exploration works through `/docs` without packaging an extension.
 
-## Tech Stack
+The optional React dashboard is in `veridex/frontend/`; use `npm ci` and `npm run dev` in that directory. Configure `VITE_API_URL` for your backend. Training dependencies such as pandas are not included in the inference requirements.
 
-| Layer | Technology |
-|---|---|
-| ML Models | scikit-learn (Random Forest), TF-IDF |
-| Explainability | LIME |
-| Backend | FastAPI, Uvicorn, Pydantic v2 |
-| Frontend | React 18, Vite, Tailwind CSS, Axios |
-| URL Analysis | tldextract, urllib.parse |
-| Browser Extension | Chrome Manifest V3, Vanilla JS |
-| Deployment | Render (backend), Vercel (frontend) |
-| Containerization | Docker, Docker Compose |
+## Backend configuration
 
----
+| Variable | Purpose |
+| --- | --- |
+| `TURSO_DATABASE_URL` | Database connection URL; `libsql://` is converted to HTTPS transport |
+| `TURSO_AUTH_TOKEN` | Server-side database secret; never ship it in the extension |
+| `GLOBAL_SAFE_DOMAINS` | Optional owner-configured exact hostnames; these are explicit approvals |
+| `CORS_ORIGINS` | Comma-separated allowed dashboard origins |
+| `FEEDBACK_DB_PATH` | Temporary local fallback SQLite path; defaults under `/tmp` |
+| `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` | Set to `1` on small instances |
+| `MPLCONFIGDIR` | Writable explanation-tool cache directory, such as `/tmp/veridex-matplotlib` |
 
-## Local Setup
+`GLOBAL_SAFE_THRESHOLD` is obsolete and has no effect. Local fallback feedback is temporary on ephemeral hosts, and the extension keeps reports queued until durable storage confirms receipt. See [architecture and owner review](docs/ARCHITECTURE.md).
 
-### Prerequisites
-- Python 3.11+
-- Node.js 20+
-- pip
-- npm
+For Render, `veridex/render.yaml` declares the free Python service, repository root directory, health path and secret inputs. Free hosting may sleep, restart or hit usage limits. This repository makes no uptime guarantee.
 
-### Step 1 — Backend Setup
+## Checks
 
-```bash
-# Clone the repo
-git clone https://github.com/yourusername/veridex.git
-cd veridex
-
-# Install backend dependencies
-pip install -r backend/requirements.txt
-
-# Train the ML models (required before first run)
-python backend/train_models.py
-
-# Start the backend server
-uvicorn backend.main:app --reload --host 0.0.0.0 --port 8000
+```sh
+PYTHONPATH=veridex python -m unittest discover -s tests -p test_backend.py
+PYTHONPATH=veridex python -m unittest discover -s tests -p test_url_regression.py
+node --test tests/extension.test.mjs
+python scripts/smoke_backend.py
 ```
 
-Backend runs at: `http://localhost:8000`
-API docs available at: `http://localhost:8000/docs`
+The backend tests use controlled mocks. URL regressions and the smoke script load the real saved models. Network-dependent redirect behavior is mocked in CI. CI checks changes on pull requests and main-branch pushes; it does not deploy. The model files are present in Git, not Git LFS in this repository.
 
-### Step 2 — Frontend Setup
+## Project status and participation
 
-```bash
-# Open a new terminal
-cd frontend
+Contributions are welcome through issues and pull requests. Start with [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities privately following [SECURITY.md](SECURITY.md), and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-# Install dependencies
-npm install
+The source code is available under the [MIT License](LICENSE). See [third-party and model provenance](THIRD_PARTY_NOTICES.md) for the limits of that license and the current documentation gaps. Open source does not mean every bundled dataset has been independently cleared for redistribution or model training.
 
-# Start the dev server
-npm run dev
-```
-
-Frontend runs at: `http://localhost:5173`
-
-### Step 3 — Chrome Extension Setup
-
-```bash
-cd veridex-extension
-
-# Generate extension icons
-python generate_icons.py
-```
-
-Then in Chrome:
-1. Go to `chrome://extensions`
-2. Toggle on **Developer Mode** (top right)
-3. Click **Load unpacked**
-4. Select the `veridex-extension/` folder
-5. Pin the Veridex icon to your toolbar
-
-> The backend must be running at `localhost:8000` for the extension to work.
-
----
-
-## API Reference
-
-| Method | Endpoint | Description |
-|---|---|---|
-| GET | `/health` | Health check + model status |
-| POST | `/scan/email` | Scan email text for phishing |
-| POST | `/scan/sms` | Scan SMS message for phishing |
-| POST | `/scan/url` | Scan URL for phishing |
-| POST | `/scan/email/deep` | Full deep analysis of email |
-| POST | `/scan/auto` | Auto-detect type and route |
-| POST | `/feedback` | Submit false positive feedback |
-
-### Example Request
-
-```bash
-curl -X POST http://localhost:8000/scan/email \
-  -H "Content-Type: application/json" \
-  -d '{"text": "URGENT: Your account has been suspended. Verify now."}'
-```
-
-### Example Response
-
-```json
-{
-  "input_type": "email",
-  "label": "phishing",
-  "confidence": 0.91,
-  "risk_level": "CRITICAL",
-  "risk_score": 89,
-  "reasons": [
-    "Suspicious keywords detected: urgent, suspended, verify",
-    "Message pattern matches known phishing templates",
-    "AI model confidence: 91%"
-  ],
-  "top_keywords": ["urgent", "suspended", "verify"],
-  "explanation": [
-    { "word": "suspended", "weight": 0.312, "direction": "phishing" },
-    { "word": "urgent", "weight": 0.287, "direction": "phishing" },
-    { "word": "verify", "weight": 0.201, "direction": "phishing" }
-  ],
-  "scan_timestamp": "2026-03-06T10:45:22.341Z"
-}
-```
-
----
-
-## Chrome Extension Features
-
-| Feature | Description |
-|---|---|
-| Toolbar Badge | Color-coded risk indicator on every site you visit |
-| Browser Notification | Instant alert for HIGH and CRITICAL risk URLs |
-| Gmail Integration | Reads opened emails, shows Safe/Caution/Suspicious label |
-| Manual Scan Popup | Paste any URL, email, or SMS for instant analysis |
-| Scan History | Last 20 scans stored locally, viewable in popup |
-| Mark as Safe | Report false positives to improve the model |
-
-**Badge Colors:**
-- 🟢 `✓` — LOW risk (safe)
-- 🟡 `!` — MEDIUM risk (caution)
-- 🟠 `!!` — HIGH risk (dangerous)
-- 🔴 `!!!` — CRITICAL risk (do not proceed)
-
----
-
-## Deployment
-
-### Backend — Render
-
-1. Push repo to GitHub
-2. Go to [render.com](https://render.com) → New Web Service
-3. Connect your GitHub repo
-4. Set build command: `pip install -r backend/requirements.txt`
-5. Set start command: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`
-6. Deploy and copy your public URL
-
-### Frontend — Vercel
-
-1. Go to [vercel.com](https://vercel.com) → New Project
-2. Import your GitHub repo
-3. Set root directory to `frontend/`
-4. Add environment variable: `VITE_API_URL = https://your-render-url.onrender.com`
-5. Deploy
-
-### Docker (Local)
-
-```bash
-docker-compose up --build
-```
-
----
-
-## How the AI Works
-
-1. **Preprocessing** — text is cleaned, lowercased, URLs and emails replaced with tokens
-2. **Vectorization** — TF-IDF converts text to numerical features (5000 features, bigrams)
-3. **Classification** — Random Forest predicts phishing probability
-4. **Risk Scoring** — confidence score mapped to 0-100 risk scale
-5. **Explainability** — LIME perturbs the input to find which words most influenced the decision
-6. **Deep Analysis** — rule-based modules detect social engineering, threat type, and writing anomalies
-
----
-
-## Demo Inputs
-
-Try these in the web dashboard:
-
-**Phishing Email:**
-```
-URGENT: Your Bank of America account has been suspended due to unusual 
-login activity. Verify your identity within 24 hours to avoid permanent 
-closure: http://bankofamerica-secure-verify.xyz/login
-```
-
-**Phishing SMS:**
-```
-FREE MSG: You've won an iPhone 15! Claim before it expires: 
-http://prize-claim-now.tk/win?id=38291
-```
-
-**Phishing URL:**
-```
-http://192.168.1.1/paypal-login/verify?account=true&token=abc123
-```
-
----
-
-## Contributing
-
-Pull requests are welcome. For major changes, open an issue first.
-
-1. Fork the repo
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit: `git commit -m "Add your feature"`
-4. Push: `git push origin feature/your-feature`
-5. Open a Pull Request
-
----
----
-
-## Built By
-
-**Satyam Mohanty** — B.Tech CSE (AI & ML), CMR University, Bengaluru
-
-Built as a hackathon project for the AI in Cybersecurity theme.
+Maintained by [Satyam Mohanty](https://github.com/satyam-mohanty). Privacy and security contact: [hello@satyammohanty.com](mailto:hello@satyammohanty.com).
