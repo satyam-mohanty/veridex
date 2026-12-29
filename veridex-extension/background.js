@@ -1,278 +1,256 @@
-// Trusted root domains that should always be marked safe
-const TRUSTED_DOMAINS = new Set([
-  "google.com", "google.co.in", "google.co.uk", "google.com.au",
-  "github.com", "githubusercontent.com",
-  "microsoft.com", "live.com", "outlook.com", "office.com", "office365.com", "azure.com",
-  "apple.com", "icloud.com",
-  "amazon.com", "amazon.in", "amazonaws.com",
-  "flipkart.com", "netflix.com",
-  "youtube.com", "youtu.be",
-  "facebook.com", "fb.com", "instagram.com",
-  "twitter.com", "x.com", "linkedin.com",
-  "wikipedia.org", "stackoverflow.com", "reddit.com",
-  "twitch.tv", "spotify.com", "dropbox.com",
-  "paypal.com", "ebay.com", "walmart.com",
-  "adobe.com", "cloudflare.com",
-  "npmjs.com", "pypi.org", "mozilla.org",
-  "whatsapp.com", "discord.com", "slack.com",
-  "zoom.us", "notion.so", "figma.com",
-  "vercel.com", "netlify.com",
-  "satyammohanty.com", "claude.ai", "anthropic.com",
-  "hindustantimes.com", "indiatimes.com", "ndtv.com",
-  "indianexpress.com", "thehindu.com", "news18.com", "firstpost.com",
-]);
+import { API_BASE_URL, REQUEST_TIMEOUT_MS, REQUEST_ATTEMPTS, normalizeUrl, safeDomain } from "./config.js";
 
-function extractRootDomain(url) {
-  try {
-    const hostname = new URL(url).hostname;
-    const parts = hostname.split(".");
-    if (parts.length >= 2) {
-      // Handle two-part TLDs like .co.in, .co.uk, .com.au
-      const twoPartTLDs = ["co.in", "co.uk", "com.au", "co.jp", "co.kr", "org.in"];
-      const lastTwo = parts.slice(-2).join(".");
-      const lastThree = parts.length >= 3 ? parts.slice(-3).join(".") : null;
-      for (const tld of twoPartTLDs) {
-        if (lastTwo === tld && parts.length >= 3) {
-          return parts.slice(-3).join(".");
-        }
-      }
-      return lastTwo;
-    }
-    return hostname;
-  } catch { return ""; }
+const inFlight = new Map();
+const generations = new Map();
+const tabWrites = new Map();
+let localWrites = Promise.resolve();
+let syncing = false;
+
+function mutateLocal(update) {
+  const operation = localWrites.then(async () => {
+    const data = await chrome.storage.local.get(["user_safe_list", "scan_history", "feedback_queue"]);
+    return chrome.storage.local.set(await update(data));
+  });
+  localWrites = operation.catch(() => {});
+  return operation;
 }
 
-function isTrustedUrl(url) {
-  return TRUSTED_DOMAINS.has(extractRootDomain(url));
-}
-
-chrome.webNavigation.onCompleted.addListener(async (details) => {
-  if (details.frameId !== 0) return;
-
-  const url = details.url;
-
-  if (
-    url.startsWith("chrome://") ||
-    url.startsWith("chrome-extension://") ||
-    url.startsWith("about:") ||
-    url.startsWith("file://") ||
-    url.includes("localhost") ||
-    url.includes("127.0.0.1")
-  ) {
-    return;
-  }
-
-  // Skip backend scan for trusted domains — mark as safe immediately
-  if (isTrustedUrl(url)) {
-    const trustedResult = {
-      risk_level: "LOW",
-      risk_score: 5,
-      label: "legitimate",
-      confidence: 0.99,
-      reasons: [],
-      redirect_count: 0,
-      redirect_chain: [url],
-      final_url: url,
-      final_url_safe: true,
-    };
-    await chrome.storage.session.set({ [details.tabId]: trustedResult });
-    chrome.action.setBadgeText({ text: "✓", tabId: details.tabId });
-    chrome.action.setBadgeBackgroundColor({ color: "#22c55e", tabId: details.tabId });
-    return;
-  }
-
-  try {
-    const response = await fetch("http://127.0.0.1:8000/scan/url/chain", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: url })
-    });
-
-    if (!response.ok) throw new Error("Backend reachable but returned error");
-
-    const result = await response.json();
-    
-    await chrome.storage.session.set({ [details.tabId]: result });
-
-    let badgeText = "?";
-    let badgeColor = "#6b7280";
-
-    switch (result.risk_level) {
-      case "LOW":
-      case "SAFE":
-        badgeText = "✓";
-        badgeColor = "#22c55e";
-        break;
-      case "MEDIUM":
-      case "MODERATE":
-      case "SUSPICIOUS":
-        badgeText = "!";
-        badgeColor = "#f59e0b";
-        break;
-      case "HIGH":
-      case "PHISHING":
-        badgeText = "!!";
-        badgeColor = "#f97316";
-        break;
-      case "CRITICAL":
-      case "MALWARE":
-        badgeText = "!!!";
-        badgeColor = "#ef4444";
-        break;
-    }
-
-    chrome.action.setBadgeText({ text: badgeText, tabId: details.tabId });
-    chrome.action.setBadgeBackgroundColor({ color: badgeColor, tabId: details.tabId });
-
-    if (result.risk_level === "HIGH" || result.risk_level === "CRITICAL" || result.risk_level === "PHISHING" || result.risk_level === "MALWARE") {
-      const reasonsText = (result.reasons || []).slice(0, 2).join("\n") || "Suspicious elements found.";
-      chrome.notifications.create({
-        type: "basic",
-        iconUrl: "icons/icon48.png", 
-        title: "⚠ Veridex: Suspicious Site Detected",
-        message: `Risk Level: ${result.risk_level}\n${reasonsText}`,
-        requireInteraction: false
+async function api(path, body, onWaiting = () => {}) {
+  let lastError;
+  for (let attempt = 0; attempt < REQUEST_ATTEMPTS; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const waiting = setTimeout(() => { Promise.resolve(onWaiting()).catch(() => {}); }, 3500);
+    try {
+      const response = await fetch(`${API_BASE_URL}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+        credentials: "omit",
+        cache: "no-store"
       });
+      if (!response.ok) {
+        const error = new Error("The scan could not finish. Please try again.");
+        error.retryable = response.status === 429 || response.status >= 500;
+        throw error;
+      }
+      return await response.json();
+    } catch (error) {
+      lastError = error;
+      if (error.retryable === false) break;
+      await onWaiting();
+    } finally {
+      clearTimeout(timeout);
+      clearTimeout(waiting);
     }
-
-    const local = await chrome.storage.local.get(["scan_history"]);
-    let history = local.scan_history || [];
-    
-    history.unshift({
-      url: url,
-      risk_level: result.risk_level,
-      timestamp: Date.now()
-    });
-
-    if (history.length > 20) {
-      history = history.slice(0, 20);
-    }
-
-    await chrome.storage.local.set({ scan_history: history });
-
-  } catch (error) {
-    console.error("Veridex Scan Error:", error);
-    chrome.action.setBadgeText({ text: "?", tabId: details.tabId });
-    chrome.action.setBadgeBackgroundColor({ color: "#6b7280", tabId: details.tabId });
   }
-});
+  throw lastError;
+}
+
+async function isUserSafe(url) {
+  await localWrites;
+  const { user_safe_list = [] } = await chrome.storage.local.get("user_safe_list");
+  return user_safe_list.some(value => safeDomain(value) === safeDomain(url));
+}
+
+function markedSafe(url) {
+  return {
+    url, status: "complete", input_type: "url", risk_level: "SAFE", risk_score: 0,
+    label: "legitimate", confidence: null, user_override: true,
+    reasons: ["You marked this hostname safe on this device. This is a personal preference, not an AI verdict."],
+    redirect_count: 0, redirect_chain: [url], final_url: url, final_url_safe: true,
+    scan_timestamp: new Date().toISOString()
+  };
+}
+
+function setTab(tabId, value, generation = generations.get(tabId)) {
+  const operation = (tabWrites.get(tabId) || Promise.resolve()).catch(() => {}).then(async () => {
+    if (generations.get(tabId) !== generation) return;
+    await chrome.storage.session.set({ [String(tabId)]: value });
+    const complete = value.status === "complete";
+    const safe = ["LOW", "SAFE"].includes(value.risk_level);
+    const medium = ["MEDIUM", "MODERATE", "SUSPICIOUS"].includes(value.risk_level);
+    await Promise.all([
+      chrome.action.setBadgeText({ tabId, text: complete ? (safe ? "✓" : medium ? "!" : "!!") : value.status === "error" ? "?" : "…" }),
+      chrome.action.setBadgeBackgroundColor({ tabId, color: complete ? (safe ? "#16a878" : medium ? "#b77a12" : "#d44b5b") : "#68768e" })
+    ]);
+  });
+  tabWrites.set(tabId, operation);
+  void operation.finally(() => {
+    if (tabWrites.get(tabId) === operation) tabWrites.delete(tabId);
+  }).catch(() => {});
+  return operation;
+}
+
+async function addHistory(url, result, inputType = "url") {
+  await mutateLocal(data => ({ scan_history: [
+    { url: inputType === "url" ? url : `${inputType.toUpperCase()} scan`, input_type: inputType,
+      risk_level: result.risk_level, user_override: !!result.user_override, timestamp: Date.now() },
+    ...(data.scan_history || [])
+  ].slice(0, 20) }));
+}
+
+async function scanUrl(value, onWaiting) {
+  const url = normalizeUrl(value);
+  if (await isUserSafe(url)) return markedSafe(url);
+  if (!inFlight.has(url)) {
+    const task = api("/scan/url/chain", { url }, onWaiting)
+      .finally(() => inFlight.delete(url));
+    inFlight.set(url, task);
+  }
+  const result = await inFlight.get(url);
+  if (await isUserSafe(url)) return markedSafe(url);
+  if (!result.risk_level || !Number.isFinite(result.risk_score)) throw new Error("Invalid scan response.");
+  return { ...result, url, status: "complete" };
+}
+
+async function scanTab(tabId, value) {
+  const url = normalizeUrl(value);
+  const generation = (generations.get(tabId) || 0) + 1;
+  generations.set(tabId, generation);
+  const current = () => generations.get(tabId) === generation;
+  const startedAt = Date.now();
+  await setTab(tabId, { url, status: "scanning", started_at: startedAt });
+  try {
+    const result = await scanUrl(url, async () => {
+      if (current()) await setTab(tabId, { url, status: "waking", started_at: startedAt });
+    });
+    if (current()) {
+      await setTab(tabId, result);
+      await addHistory(url, result);
+    }
+    return result;
+  } catch {
+    if (current()) await setTab(tabId, { url, status: "error" });
+    return null;
+  }
+}
+
+async function syncFeedback() {
+  if (syncing) return;
+  syncing = true;
+  try {
+    await localWrites;
+    const { feedback_queue = [] } = await chrome.storage.local.get("feedback_queue");
+    for (const entry of feedback_queue) {
+      const response = await api("/feedback", entry);
+      if (response.status !== "received") throw new Error("Feedback is not durably stored yet.");
+      await mutateLocal(data => ({ feedback_queue: (data.feedback_queue || []).filter(item => item.id !== entry.id) }));
+    }
+  } catch {
+    await chrome.alarms.create("sync-feedback", { delayInMinutes: 2 });
+  } finally {
+    syncing = false;
+  }
+}
+
+async function changeSafe(url, remove) {
+  const domain = safeDomain(normalizeUrl(url));
+  await mutateLocal(data => {
+    const domains = new Set((data.user_safe_list || []).map(safeDomain).filter(Boolean));
+    if (remove) domains.delete(domain);
+    else domains.add(domain);
+    const changes = { user_safe_list: [...domains] };
+    if (!remove) {
+      changes.feedback_queue = [...(data.feedback_queue || []), {
+        id: crypto.randomUUID(), input: `https://${domain}/`, input_type: "url", correct_label: "legitimate"
+      }].slice(-100);
+    } else {
+      changes.feedback_queue = (data.feedback_queue || []).filter(item => safeDomain(item.input) !== domain);
+    }
+    return changes;
+  });
+  const tabs = await chrome.tabs.query({});
+  await Promise.all(tabs.filter(tab => tab.url && safeDomain(tab.url) === domain).map(async tab => {
+    generations.set(tab.id, (generations.get(tab.id) || 0) + 1);
+    if (remove) {
+      await setTab(tab.id, { url: tab.url, status: "scanning" });
+      void scanTab(tab.id, tab.url).catch(() => {});
+    } else {
+      await setTab(tab.id, markedSafe(tab.url));
+    }
+  }));
+  if (!remove) void syncFeedback();
+  return { success: true, domain };
+}
+
+async function handleMessage(message, sender) {
+  switch (message.type) {
+    case "GET_CURRENT_SCAN": {
+      const key = String(message.tabId ?? sender.tab?.id);
+      const result = (await chrome.storage.session.get(key))[key] || null;
+      if (result && ["scanning", "waking"].includes(result.status) && Date.now() - (result.started_at || 0) > 60000) {
+        generations.set(Number(key), (generations.get(Number(key)) || 0) + 1);
+        const expired = { url: result.url, status: "error" };
+        await setTab(Number(key), expired);
+        return expired;
+      }
+      return result;
+    }
+    case "GET_HISTORY":
+      return (await chrome.storage.local.get("scan_history")).scan_history || [];
+    case "REPORT_SAFE":
+      if (message.inputType && message.inputType !== "url") {
+        await mutateLocal(data => ({ feedback_queue: [...(data.feedback_queue || []), {
+          id: crypto.randomUUID(), input: message.text || message.url,
+          input_type: message.inputType, correct_label: "legitimate"
+        }].slice(-100) }));
+        void syncFeedback();
+        return { success: true };
+      }
+      return changeSafe(message.url, false);
+    case "REMOVE_SAFE":
+      return changeSafe(message.url, true);
+    case "SCAN_CURRENT_TAB": {
+      const tab = await chrome.tabs.get(message.tabId);
+      return scanTab(tab.id, tab.url);
+    }
+    case "SCAN_URL_SILENT": {
+      try {
+        const result = await scanUrl(message.url);
+        await addHistory(message.url, result);
+        return result;
+      } catch {
+        return null;
+      }
+    }
+    case "SCAN_TEXT": {
+      if (!["email", "sms", "review"].includes(message.scanType)) throw new Error("Choose a scan type.");
+      const data = await api(`/scan/${message.scanType}`, { text: message.text });
+      await addHistory("", data, message.scanType);
+      return { success: true, data };
+    }
+    default:
+      throw new Error("Unknown request.");
+  }
+}
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message.type === "GET_CURRENT_SCAN") {
-    (async () => {
-      let tabId = message.tabId;
-      if (!tabId) {
-        const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-        if (tabs[0]) tabId = tabs[0].id;
-      }
-      
-      if (tabId) {
-        const data = await chrome.storage.session.get(tabId.toString());
-        sendResponse(data[tabId.toString()] || null);
-      } else {
-        sendResponse(null);
-      }
-    })();
-    return true;
-  }
-
-  if (message.type === "GET_HISTORY") {
-    chrome.storage.local.get(["scan_history"]).then(data => {
-      sendResponse(data.scan_history || []);
-    });
-    return true;
-  }
-
-  if (message.type === "REPORT_SAFE") {
-    (async () => {
-      const local = await chrome.storage.local.get(["user_safe_list"]);
-      const safeList = local.user_safe_list || [];
-      if (!safeList.includes(message.url)) {
-        safeList.push(message.url);
-        await chrome.storage.local.set({ user_safe_list: safeList });
-      }
-
-      let synced = false;
-      try {
-        const response = await fetch("http://127.0.0.1:8000/feedback", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            input: message.url || message.text,
-            correct_label: "legitimate",
-            input_type: message.inputType || "url"
-          })
-        });
-        if (response.ok) {
-          synced = true;
-        }
-      } catch (err) {
-        console.warn("Backend offline, could not sync feedback:", err);
-      }
-
-      sendResponse({ success: true, synced: synced });
-    })();
-    return true;
-  }
-
-  if (message.type === "SCAN_URL_SILENT") {
-    (async () => {
-      try {
-        const response = await fetch("http://127.0.0.1:8000/scan/url/chain", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: message.url })
-        });
-        if (!response.ok) throw new Error(`Backend error: ${response.status}`);
-        const result = await response.json();
-        
-        // Update history
-        const local = await chrome.storage.local.get(["scan_history"]);
-        let history = local.scan_history || [];
-        history.unshift({
-          url: message.url,
-          risk_level: result.risk_level,
-          timestamp: Date.now()
-        });
-        if (history.length > 20) history = history.slice(0, 20);
-        await chrome.storage.local.set({ scan_history: history });
-        
-        sendResponse(result);
-      } catch (err) {
-        console.warn("Veridex SCAN_URL_SILENT error:", err.message);
-        sendResponse(null);
-      }
-    })();
-    return true;
-  }
-
-  if (message.type === "SCAN_TEXT") {
-    (async () => {
-      try {
-        let endpoint = "/scan/email";
-        if (message.scanType === "sms") endpoint = "/scan/sms";
-        if (message.scanType === "review") endpoint = "/scan/review";
-
-        const response = await fetch(`http://127.0.0.1:8000${endpoint}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: message.text })
-        });
-        if (!response.ok) throw new Error(`Backend error: ${response.status}`);
-        const result = await response.json();
-        sendResponse({ success: true, data: result });
-      } catch (err) {
-        console.warn("Veridex SCAN_TEXT error:", err.message);
-        sendResponse({ success: false, error: err.message });
-      }
-    })();
-    return true;
-  }
+  if (sender.id !== chrome.runtime.id) return false;
+  handleMessage(message, sender).then(sendResponse).catch(() => sendResponse({ success: false, error: "Unable to finish. Please try again." }));
+  return true;
 });
 
-chrome.runtime.onInstalled.addListener(() => {
-  chrome.storage.local.get(["scan_history", "user_safe_list"], (data) => {
-    if (!data.scan_history) chrome.storage.local.set({ scan_history: [] });
-    if (!data.user_safe_list) chrome.storage.local.set({ user_safe_list: [] });
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
+  if (frameId !== 0) return;
+  generations.set(tabId, (generations.get(tabId) || 0) + 1);
+  const clear = (tabWrites.get(tabId) || Promise.resolve()).catch(() => {}).then(async () => {
+    await chrome.storage.session.remove(String(tabId));
+    await chrome.action.setBadgeText({ tabId, text: "" });
   });
+  tabWrites.set(tabId, clear);
+  void clear.catch(() => {});
 });
+chrome.webNavigation.onCompleted.addListener(({ tabId, frameId, url }) => {
+  if (frameId === 0 && /^https?:\/\//i.test(url)) void scanTab(tabId, url).catch(() => {});
+});
+chrome.tabs.onRemoved.addListener(tabId => {
+  generations.delete(tabId);
+  void chrome.storage.session.remove(String(tabId));
+});
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === "sync-feedback") void syncFeedback();
+});
+chrome.runtime.onStartup.addListener(() => { void syncFeedback(); });
+chrome.runtime.onInstalled.addListener(() => { void syncFeedback(); });

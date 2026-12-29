@@ -1,5 +1,3 @@
-console.log("[Veridex] content.js loaded on", window.location.hostname);
-
 function debounce(fn, ms) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
@@ -81,7 +79,7 @@ function createBadge(scanResult, emailText) {
         if (!isContextAlive()) return;
         chrome.runtime.sendMessage({
           type: "REPORT_SAFE",
-          url: "email:" + emailText.substring(0, 40),
+          text: emailText,
           inputType: "email"
         });
         btn.textContent = "✓ Marked as Safe";
@@ -222,7 +220,6 @@ function sweepOutlook() {
   });
 }
 
-/* ── Global Link Scanner ── */
 let scanQueue = [];
 let scanQueueTimer = null;
 
@@ -261,7 +258,6 @@ function injectLinkIcon(a, result) {
   let iconText, iconClass, titleText, color;
 
   if (redirectCount === 0) {
-    // No redirects
     if (risk === "CRITICAL" || risk === "HIGH" || risk === "PHISHING" || risk === "MALWARE") {
       iconText = "✗"; iconClass = "veridex-link-danger"; titleText = "Veridex: Dangerous link"; color = "#ef4444";
     } else if (risk === "MEDIUM" || risk === "MODERATE" || risk === "SUSPICIOUS") {
@@ -270,7 +266,6 @@ function injectLinkIcon(a, result) {
       iconText = "✓"; iconClass = "veridex-link-safe"; titleText = "Veridex: Safe link — no redirects"; color = "#22c55e";
     }
   } else {
-    // Has redirects — show icon + count
     if (finalUrlSafe) {
       iconText = "✓" + redirectCount; iconClass = "veridex-link-safe"; titleText = `Veridex: ${redirectCount} redirect(s), final URL is safe`; color = "#22c55e";
     } else {
@@ -298,7 +293,6 @@ function injectLinkIcon(a, result) {
     hdr.innerHTML = `<span style="color:${color}">${risk}</span><span style="font-weight:normal;color:#9ca3af">${confidence}% confidence</span>`;
     tip.appendChild(hdr);
 
-    // Redirect info section
     if (redirectCount > 0) {
       const rDiv = document.createElement("div");
       rDiv.className = "veridex-link-tooltip-redirects";
@@ -313,8 +307,14 @@ function injectLinkIcon(a, result) {
           const row = document.createElement("div");
           row.className = "veridex-chain-row";
           const isLast = i === redirectChain.length - 1;
-          row.innerHTML = `<span style="color:${isLast ? (finalUrlSafe ? '#22c55e' : '#ef4444') : '#9ca3af'}">${i === 0 ? '●' : '→'}</span> ` +
-            `<span class="veridex-chain-url" title="${url}">${url.length > 50 ? url.substring(0, 47) + '...' : url}</span>`;
+          const marker = document.createElement("span");
+          marker.style.color = isLast ? (finalUrlSafe ? "#22c55e" : "#ef4444") : "#9ca3af";
+          marker.textContent = i === 0 ? "●" : "→";
+          const address = document.createElement("span");
+          address.className = "veridex-chain-url";
+          address.title = url;
+          address.textContent = url.length > 50 ? url.substring(0, 47) + "..." : url;
+          row.append(marker, document.createTextNode(" "), address);
           chainDiv.appendChild(row);
         });
         tip.appendChild(chainDiv);
@@ -375,26 +375,21 @@ function scanGlobalLinks() {
     if (!linkNodesByUrl[url]) linkNodesByUrl[url] = [];
     linkNodesByUrl[url].push(a);
 
-    // If we already have a cached result, apply it immediately
     if (urlResultCache[url]) {
       a.dataset.veridexScanned = "true";
       injectLinkIcon(a, urlResultCache[url]);
       continue;
     }
 
-    // Collect unique URLs to scan (cap at 50 new per sweep)
     if (!globalScannedUrls.has(url) && newUrlsThisSweep.size < 50) {
       newUrlsThisSweep.add(url);
       globalScannedUrls.add(url);
     } else if (globalScannedUrls.has(url) && !newUrlsThisSweep.has(url)) {
-      // URL is in-flight from a previous sweep — don't re-enqueue, just wait
       a.dataset.veridexScanned = "pending";
     }
-    // If cap hit and URL is brand new — leave it unmarked so next sweep picks it up
   }
 
   newUrlsThisSweep.forEach(url => {
-    // Mark all <a> nodes for this URL as pending now that we're actually enqueuing
     if (linkNodesByUrl[url]) {
       linkNodesByUrl[url].forEach(a => {
         if (a.dataset.veridexScanned !== "true") {
@@ -408,7 +403,6 @@ function scanGlobalLinks() {
       chrome.runtime.sendMessage({ type: "SCAN_URL_SILENT", url: url }, (result) => {
         if (!result) return;
         urlResultCache[url] = result;
-        // Apply to all <a> tags with this URL on the page
         document.querySelectorAll('a[href]').forEach(a => {
           if (a.href === url && a.dataset.veridexScanned !== "true") {
             a.dataset.veridexScanned = "true";
@@ -420,7 +414,6 @@ function scanGlobalLinks() {
   });
 }
 
-/* ── WhatsApp Feature ── */
 function injectWABadge(msgContainer, result, fullText) {
   const risk = (result.risk_level || "LOW").toUpperCase();
   const confidence = Math.round((result.confidence || 0) * 100);
@@ -467,7 +460,6 @@ function injectWABadge(msgContainer, result, fullText) {
       `<span class="ps-tooltip-conf">${confidence}% confidence</span>`;
     tip.appendChild(hdr);
 
-    // Redirect info section for WhatsApp
     if (redirectCount > 0) {
       const rDiv = document.createElement("div");
       rDiv.style.cssText = "margin-bottom:8px;font-size:12px;";
@@ -482,8 +474,14 @@ function injectWABadge(msgContainer, result, fullText) {
           const row = document.createElement("div");
           row.className = "veridex-chain-row";
           const isLast = i === redirectChain.length - 1;
-          row.innerHTML = `<span style="color:${isLast ? (finalUrlSafe ? '#22c55e' : '#ef4444') : '#9ca3af'}">${i === 0 ? '●' : '→'}</span> ` +
-            `<span class="veridex-chain-url" title="${url}">${url.length > 40 ? url.substring(0, 37) + '...' : url}</span>`;
+          const marker = document.createElement("span");
+          marker.style.color = isLast ? (finalUrlSafe ? "#22c55e" : "#ef4444") : "#9ca3af";
+          marker.textContent = i === 0 ? "●" : "→";
+          const address = document.createElement("span");
+          address.className = "veridex-chain-url";
+          address.title = url;
+          address.textContent = url.length > 40 ? url.substring(0, 37) + "..." : url;
+          row.append(marker, document.createTextNode(" "), address);
           chainDiv.appendChild(row);
         });
         tip.appendChild(chainDiv);
@@ -515,7 +513,7 @@ function injectWABadge(msgContainer, result, fullText) {
         if (!isContextAlive()) return;
         chrome.runtime.sendMessage({
           type: "REPORT_SAFE",
-          url: "sms:" + fullText.substring(0, 40),
+          text: fullText,
           inputType: "sms"
         });
         btn.textContent = "✓ Marked as Safe";
@@ -571,7 +569,6 @@ function scanWhatsApp() {
     msg.dataset.veridexScanned = "pending";
     
     if (!isContextAlive()) return;
-    // Skip SMS text badge for messages with URLs — the per-link icons handle it
     msg.dataset.veridexScanned = "true";
     const uniqueWUrls = [...new Set(urls)];
     uniqueWUrls.forEach(url => {
@@ -594,7 +591,6 @@ function scanWhatsApp() {
   }
 }
 
-/* ── E-Commerce Review Scanner ── */
 
 function injectReviewBadge(container, result, text) {
   const isFake = result.label === "fake" || result.risk_level === "HIGH" || result.risk_level === "CRITICAL";
@@ -618,14 +614,12 @@ function injectReviewBadge(container, result, text) {
   badge.title = `Veridex Confidence: ${Math.round(result.confidence * 100)}%`;
   badge.innerHTML = `<span style="margin-right: 4px;">${isFake ? '✗' : '✓'}</span><span>${pillText} review</span>`;
 
-  // Generic and specific author selectors (Amazon, Flipkart, etc)
   const profileName = container.querySelector(
     '.a-profile-name, a.a-profile-content, [data-hook="genome-widget"], [itemprop="author"], .yotpo-user-name, p._2sc7ZR, p._2NsDsF'
   );
   if (profileName && !profileName.parentNode.querySelector('[data-veridex-review-badge]')) {
     profileName.parentNode.insertBefore(badge, profileName.nextSibling);
   } else {
-    // Fallback: prepend at the top of the review container
     const firstChild = container.firstChild;
     if (firstChild && !container.querySelector('[data-veridex-review-badge]')) {
       container.insertBefore(badge, firstChild.nextSibling);
@@ -634,7 +628,6 @@ function injectReviewBadge(container, result, text) {
 }
 
 function scanEcommerceReviews() {
-  // Broad selectors to capture Amazon, Flipkart, Shopify (Yotpo/Judge.me), and general generic formats
   const reviewSelectors = [
     '[data-hook="review"]', 
     '.a-section.review', 
@@ -642,7 +635,6 @@ function scanEcommerceReviews() {
     '[itemprop="review"]',
     '.yotpo-review',
     '.jdgm-rev',
-    // Flipkart review blocks
     'div.col._2wzgFH',
     'div.RcXBOT',
     'div.EKr0ww'
@@ -652,13 +644,11 @@ function scanEcommerceReviews() {
 
   for (const block of reviewBlocks) {
     if (block.dataset.veridexScanned) continue;
-    // Skip if already has a badge
     if (block.querySelector('[data-veridex-review-badge]')) {
       block.dataset.veridexScanned = "true";
       continue;
     }
 
-    // Extract review text from the body inside this block
     const textSelectors = [
       '[data-hook="review-body"]', 
       '.review-text-content', 
@@ -667,11 +657,10 @@ function scanEcommerceReviews() {
       '[itemprop="reviewBody"]',
       '.yotpo-read-more-text',
       '.jdgm-rev__body',
-      'div.t-ZTKy', // Flipkart review text
+      'div.t-ZTKy',
       'div.ZmyFLE'
     ];
     
-    // If we can't find a specific text container, we'll fall back to evaluating the entire block
     const bodyEl = block.querySelector(textSelectors.join(', ')) || block;
     if (!bodyEl) {
       block.dataset.veridexScanned = "true";
@@ -709,7 +698,6 @@ function init() {
     if (isOutlook) sweepOutlook();
     if (isWhatsApp) scanWhatsApp();
     
-    // Always attempt to scan for e-commerce reviews
     scanEcommerceReviews();
     
     scanGlobalLinks();
@@ -720,7 +708,6 @@ function init() {
 
   window.addEventListener("hashchange", () => { setTimeout(sweep, 800); });
 
-  // Scroll listener — catches links revealed by scrolling (lazy-loaded content, infinite scroll)
   const scrollSweep = debounce(scanGlobalLinks, 600);
   window.addEventListener("scroll", scrollSweep, { passive: true });
 
