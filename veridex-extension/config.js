@@ -1,4 +1,4 @@
-export const API_BASE_URL = "https://phishshield-api.onrender.com";
+export const API_BASE_URL = "https://veridex-dns4.onrender.com";
 export const REQUEST_TIMEOUT_MS = 25000;
 export const REQUEST_ATTEMPTS = 2;
 

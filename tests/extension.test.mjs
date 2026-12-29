@@ -128,7 +128,7 @@ test("concurrent reports keep both domains and reject non-HTTP URL overrides", a
 
 test("manifest grants only the configured API host and popup uses local resources", async () => {
   const manifest = JSON.parse(await readFile(new URL("../veridex-extension/manifest.json", import.meta.url)));
-  assert.deepEqual(manifest.host_permissions, ["https://phishshield-api.onrender.com/*"]);
+  assert.deepEqual(manifest.host_permissions, ["https://veridex-dns4.onrender.com/*"]);
   assert.deepEqual(manifest.permissions.sort(), ["alarms", "storage", "tabs", "webNavigation"]);
   const html = await readFile(new URL("../veridex-extension/popup/popup.html", import.meta.url), "utf8");
   assert.doesNotMatch(html, /\sstyle=|\son\w+=|https:\/\//);
