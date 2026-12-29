@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Veridex Privacy Policy</title>
+</head>
+<body>
+<main>
+<h1>Veridex Privacy Policy</h1>
+<p>Last updated: 30 December 2026. Maintainer: Satyam Mohanty. Contact: <a href="mailto:hello@satyammohanty.com">hello@satyammohanty.com</a>.</p>
+<p>This policy describes the Veridex Chrome extension and maintainer-operated API. A self-hosted deployment is controlled by its operator, who must publish an accurate policy for their own deployment.</p>
+<h2>Data processed for scanning</h2>
+<p>When enabled on a website, Veridex can automatically send the visited URL and outbound link URLs to its configured backend. On supported pages it can send opened email text, review text and links in messages for analysis. Manual scanning sends the URL, email, SMS or review you paste. These inputs can contain personal communications, identifiers, query parameters or other private data. URL fragments are removed by the extension before URL scans, but paths and query parameters can still be sent.</p>
+<p>The maintainer deployment currently uses https://veridex-dns4.onrender.com. HTTPS encrypts transport. The API analyzes content with saved models and heuristic checks and returns risk estimates and explanations. For redirect inspection, it sends HEAD requests to public URL destinations; those destination operators can see a request from the backend. Normal API processing does not itself require a user account.</p>
+<h2>Local browser storage</h2>
+<p>Chrome local storage contains up to 20 recent scan entries, personal safe hostnames, and up to 100 pending feedback reports. Recent text scans use type labels rather than storing their full text in history. Current-tab scan results are held in session storage. Content-script results and short-lived deduplication caches can also remain in memory while a page or worker is active. Extension storage is not an encrypted vault.</p>
+<p>Personal safe overrides stay on your device and apply immediately. A separate safe-site report is queued for the backend. The pending report can contain text when reporting email/SMS, or a normalized hostname URL when reporting a site. Undo removes the local preference and pending matching URL feedback if still queued; it does not retract feedback already delivered or erase historical entries.</p>
+<h2>Server storage, providers and purposes</h2>
+<p>Render hosts the maintainer API and Turso stores accepted feedback. Providers process data under their own terms and privacy policies and may process it in regions outside your country. Browser-to-API requests reveal network information such as an IP address to the host. Hosting infrastructure may keep request metadata and operational logs. The application does not intentionally persist ordinary scan bodies in its feedback tables, but error logs and provider logs must not be assumed free of personal data.</p>
+<p>Accepted safe feedback stores a SHA-256 identifier, domain, input type, a snippet limited to 200 characters, report count and timestamp. The hash is an identifier, not a guarantee of anonymity. Delivered report IDs are retained for retry deduplication. Operator-reviewed global approvals are stored separately. Other correction labels can use a local fallback record containing the submitted input. If durable storage is unavailable or unconfigured, temporary SQLite or memory fallback can be used; the extension keeps reports pending until durable storage acknowledges them.</p>
+<p>Feedback supports correction review and operational troubleshooting. Public feedback never automatically approves a site for everyone. The current application does not automatically retrain models from submitted content. It has no advertising or sale-of-data feature and no separate analytics SDK. Information received through Veridex is used for its disclosed scanning, correction and security purposes, consistent with the Chrome Web Store User Data Policy and Limited Use requirements.</p>
+<h2>Retention and deletion</h2>
+<p>Local history is bounded by entry count rather than a fixed age. Personal overrides remain until removed, and queued feedback remains until acknowledged, removed, displaced by the queue limit or browser data is cleared. Remove personal sites in the popup. Clearing extension storage or uninstalling removes local extension data; it does not delete server records.</p>
+<p>The current backend has no automatic age-based deletion schedule for feedback, deduplication records or global approvals. These persist until the operator deletes them. Temporary fallback storage may disappear on a service restart. Provider log and backup retention depends on the providers' settings and policies; this project cannot promise immediate removal from their backups.</p>
+<p>For a server-data access or deletion request, email hello@satyammohanty.com with enough non-sensitive information to identify the relevant hostname or report and approximate time. Do not send passwords, tokens or a full private message. The service has no account-based identity or self-service deletion endpoint, so some anonymous records may not be identifiable to a particular person. The maintainer will explain any identification or provider-retention limits.</p>
+<h2>Your choices and limitations</h2>
+<p>You can restrict website access in Chrome's extension settings, disable the extension, uninstall it, or run your own backend. Automatic annotations require access to supported page content; restricted sites may lose those features. Avoid scanning content you are not authorized to share. Veridex does not request Chrome cookie, password-manager or payment APIs, but submitted page text and URLs may themselves contain sensitive information.</p>
+<p>Risk estimates are not safety guarantees. This policy is descriptive and is not a privacy or security certification. The publisher must keep the Web Store listing's disclosures aligned with the actual deployment.</p>
+<h2>Changes and contact</h2>
+<p>Material changes will be reflected in this policy's date and project release information. Questions, privacy requests and private security reports: <a href="mailto:hello@satyammohanty.com">hello@satyammohanty.com</a>.</p>
+<p><a href="https://github.com/satyam-mohanty/veridex">Project repository</a> · <a href="https://render.com/privacy">Render privacy policy</a> · <a href="https://turso.tech/privacy-policy">Turso privacy policy</a> · <a href="https://developer.chrome.com/docs/webstore/program-policies/limited-use">Chrome Web Store Limited Use policy</a></p>
+</main>
+</body>
+</html>

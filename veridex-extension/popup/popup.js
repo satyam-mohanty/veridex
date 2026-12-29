@@ -1,7 +1,8 @@
-import { normalizeUrl, safeDomain } from "../config.js";
+import { API_BASE_URL, normalizeUrl, safeDomain } from "../config.js";
 
 const $ = id => document.getElementById(id);
 const send = message => chrome.runtime.sendMessage(message);
+$("privacy-link").href = `${API_BASE_URL}/privacy`;
 let tab;
 let scanType = "url";
 let manualUrl = "";

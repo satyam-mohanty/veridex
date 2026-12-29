@@ -83,6 +83,12 @@ class BackendTests(unittest.TestCase):
             self.assertEqual(feedback_store.save_feedback(self.record), "memory")
         self.assertIn("test-feedback", feedback_store._memory)
 
+    def test_privacy_page_is_served(self):
+        response = self.client.get("/privacy")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/html", response.headers["content-type"])
+        self.assertIn("hello@satyammohanty.com", response.text)
+
     def test_text_routes_and_missing_models(self):
         for kind in ("email", "sms", "review"):
             response = self.client.post("/scan/" + kind, json={"text": "A normal message"})

@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if BASE_DIR not in sys.path:
@@ -72,6 +72,11 @@ def determine_risk_email(label: str, confidence: float) -> tuple[str, int]:
             return "MEDIUM", int(45 + (confidence - 0.60) / 0.20 * 25)
         else:
             return "LOW", int(15 + (confidence / 0.60) * 29)
+
+
+@app.get("/privacy", include_in_schema=False)
+def privacy_policy():
+    return FileResponse(os.path.join(BASE_DIR, "public", "privacy.html"), media_type="text/html")
 
 
 @app.get("/health", response_model=HealthResponse)
