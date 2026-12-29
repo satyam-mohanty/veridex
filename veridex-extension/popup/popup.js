@@ -1,275 +1,213 @@
-document.addEventListener("DOMContentLoaded", async () => {
-  const colors = {
-    LOW: "var(--low)",
-    SAFE: "var(--low)",
-    MEDIUM: "var(--medium)",
-    MODERATE: "var(--medium)",
-    SUSPICIOUS: "var(--medium)",
-    HIGH: "var(--high)",
-    PHISHING: "var(--high)",
-    CRITICAL: "var(--critical)",
-    MALWARE: "var(--critical)",
-    UNKNOWN: "var(--unknown)"
-  };
+import { normalizeUrl, safeDomain } from "../config.js";
 
-  function getRiskColor(level) {
-    if (!level) return colors.UNKNOWN;
-    const upper = level.toUpperCase();
-    return colors[upper] || colors.UNKNOWN;
+const $ = id => document.getElementById(id);
+const send = message => chrome.runtime.sendMessage(message);
+let tab;
+let scanType = "url";
+let manualUrl = "";
+let manualResult;
+let manualBusy = false;
+let manualWaking = false;
+let currentState = "ready";
+let currentWatchdog;
+
+function status() {
+  const state = manualBusy ? (manualWaking ? "waking" : "scanning") : currentState;
+  $("scanner-status").dataset.state = state;
+  $("scanner-status").textContent = { ready: "Ready", complete: "Connected", scanning: "Scanning", waking: "Waking up scanner…", error: "Offline" }[state] || "Ready";
+}
+
+function tone(result) {
+  return ["LOW", "SAFE"].includes(result.risk_level) ? "safe" : ["MEDIUM", "MODERATE", "SUSPICIOUS"].includes(result.risk_level) ? "warning" : "danger";
+}
+
+function render(prefix, result) {
+  const root = $(`${prefix}-result`);
+  root.hidden = false;
+  root.dataset.tone = tone(result);
+  $(`${prefix}-badge`).textContent = result.user_override ? "✓ Marked safe" : tone(result) === "safe" ? "✓ Safe · Low risk" : tone(result) === "warning" ? "⚠ Warning" : "⚠ High risk";
+  $(`${prefix}-confidence`).textContent = result.user_override ? "Your preference" : `${Math.round(Math.min(1, Math.max(0, result.confidence || 0)) * 100)}% confidence`;
+  $(`${prefix}-score`).textContent = result.user_override ? "Overridden" : `${result.risk_score}/100`;
+  $(`${prefix}-progress`).value = Math.min(100, Math.max(0, result.risk_score || 0));
+  $(`${prefix}-reasons`).replaceChildren(...(result.reasons?.length ? result.reasons : ["No suspicious signals detected. A low score does not guarantee safety."]).map(reason => {
+    const item = document.createElement("li");
+    item.textContent = reason;
+    return item;
+  }));
+  if (prefix === "current") {
+    $("current-warning").hidden = tone(result) === "safe";
+    $("mark-safe").hidden = !!result.user_override;
+    $("override-note").hidden = !result.user_override;
+  } else {
+    $("manual-safe-actions").hidden = !manualUrl;
+    $("manual-mark-safe").hidden = !!result.user_override;
+    $("manual-undo-safe").hidden = !result.user_override;
   }
-  const connDot = document.getElementById("connection-dot");
-  const connText = document.getElementById("connection-text");
-  const manBtn = document.getElementById("manual-scan-btn");
+}
 
-  fetch("http://127.0.0.1:8000/health")
-    .then(res => {
-      if (!res.ok) throw new Error("Network response was not ok");
-      return res.json();
-    })
-    .then(data => {
-      if (data.status === "ok") {
-        connDot.style.backgroundColor = "#22c55e";
-        connText.textContent = "Backend Connected";
-        connText.style.color = "#22c55e";
-      } else {
-        throw new Error("Backend status not ok");
-      }
-    })
-    .catch(err => {
-      connDot.style.backgroundColor = "#ef4444";
-      connText.textContent = "Backend Offline — Extension inactive";
-      connText.style.color = "#ef4444";
-      if (manBtn) {
-        manBtn.disabled = true;
-        manBtn.style.opacity = "0.5";
-        manBtn.style.cursor = "not-allowed";
-      }
-    });
+function renderCurrent(result) {
+  if (result?.url !== tab?.url && result?.url !== normalizeCurrent()) result = null;
+  clearTimeout(currentWatchdog);
+  currentState = result?.status || "ready";
+  if (["scanning", "waking"].includes(currentState)) {
+    const remaining = Math.max(0, 60000 - (Date.now() - (result.started_at || Date.now())));
+    currentWatchdog = setTimeout(() => renderCurrent({ url: tab.url, status: "error" }), remaining);
+  }
+  $("current-result").hidden = true;
+  $("current-empty").hidden = true;
+  $("current-loading").hidden = !["scanning", "waking"].includes(currentState);
+  $("current-loading-text").textContent = currentState === "waking" ? "Waking up scanner…" : "Scanning website…";
+  $("rescan").disabled = ["scanning", "waking"].includes(currentState);
+  if (result?.risk_level) render("current", result);
+  else if (!["scanning", "waking"].includes(currentState)) {
+    $("current-empty").hidden = false;
+    $("current-empty").textContent = currentState === "error" ? "This scan is taking longer than expected. Try again in a moment." : "Scan this website to check for suspicious patterns.";
+  }
+  status();
+}
 
-  const currentUrlEl = document.getElementById("current-url");
-  const scanResultEl = document.getElementById("scan-result");
-  const loadingEl = document.getElementById("scan-loading");
-  const emptyEl = document.getElementById("scan-empty");
+function normalizeCurrent() {
+  try { return normalizeUrl(tab?.url); } catch { return ""; }
+}
 
-  const riskBadgeEl = document.getElementById("risk-badge");
-  const scoreValueEl = document.getElementById("score-value");
-  const scoreProgressEl = document.getElementById("score-progress");
-  const confidenceValueEl = document.getElementById("confidence-value");
-  const reasonsToggleBtn = document.getElementById("reasons-toggle");
-  const reasonsListEl = document.getElementById("reasons-list");
-  const warningBarEl = document.getElementById("warning-bar");
-  const markSafeBtn = document.getElementById("mark-safe-btn");
-  const markSafeMsg = document.getElementById("mark-safe-msg");
+async function loadLists() {
+  const { scan_history = [], user_safe_list = [] } = await chrome.storage.local.get(["scan_history", "user_safe_list"]);
+  $("history-list").replaceChildren(...scan_history.slice(0, 5).map(entry => {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "history-name";
+    name.textContent = entry.input_type && entry.input_type !== "url" ? entry.url : safeDomain(entry.url) || entry.url;
+    name.title = entry.url;
+    const risk = document.createElement("span");
+    risk.className = "history-risk";
+    risk.dataset.tone = tone(entry);
+    risk.textContent = entry.user_override ? "Marked safe" : entry.risk_level;
+    item.append(name, risk);
+    return item;
+  }));
+  if (!scan_history.length) $("history-list").textContent = "Your scans will appear here.";
+  $("safe-list").replaceChildren(...[...new Set(user_safe_list.map(safeDomain).filter(Boolean))].map(domain => {
+    const item = document.createElement("li");
+    const name = document.createElement("span");
+    name.className = "history-name";
+    name.textContent = domain;
+    const remove = document.createElement("button");
+    remove.className = "text-button";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", `Remove ${domain} from safe sites`);
+    remove.addEventListener("click", () => updateSafe(`https://${domain}/`, true));
+    item.append(name, remove);
+    return item;
+  }));
+  if (!user_safe_list.length) $("safe-list").textContent = "No personal safe sites yet.";
+}
 
-  let currentTabUrl = "";
-
+async function updateSafe(url, remove = false) {
   try {
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    if (tabs.length > 0) {
-      currentTabUrl = tabs[0].url;
-      let displayUrl = currentTabUrl;
-      if (displayUrl.length > 40) displayUrl = displayUrl.substring(0, 40) + "...";
-      currentUrlEl.textContent = displayUrl;
-      
-      chrome.runtime.sendMessage({ type: "GET_CURRENT_SCAN", tabId: tabs[0].id }, (response) => {
-        loadingEl.style.display = "none";
-        if (response && response.risk_level) {
-          renderResult(response, scanResultEl, {
-            badge: riskBadgeEl,
-            score: scoreValueEl,
-            progress: scoreProgressEl,
-            confidence: confidenceValueEl,
-            reasonsList: reasonsListEl,
-            warningBar: warningBarEl,
-            markSafe: markSafeBtn
-          });
-        } else {
-          emptyEl.style.display = "block";
-        }
-      });
+    const response = await send({ type: remove ? "REMOVE_SAFE" : "REPORT_SAFE", url });
+    if (!response?.success) throw new Error();
+    $("notice").textContent = remove ? "Removed. Future scans will check this hostname again." : "Marked safe. You can undo this any time.";
+    $("notice").hidden = false;
+    if (manualResult && safeDomain(url) === safeDomain(manualUrl)) {
+      if (remove) {
+        $("manual-result").hidden = true;
+        manualResult = null;
+      } else {
+        manualResult = { ...manualResult, user_override: true, risk_level: "SAFE", risk_score: 0, reasons: ["You marked this hostname safe on this device."] };
+        render("manual", manualResult);
+      }
     }
-  } catch (err) {
-    console.error(err);
-    loadingEl.style.display = "none";
-    emptyEl.style.display = "block";
+    renderCurrent(await send({ type: "GET_CURRENT_SCAN", tabId: tab?.id }));
+    await loadLists();
+  } catch {
+    $("notice").textContent = "Could not update your preference. Please try again.";
+    $("notice").hidden = false;
   }
+}
 
-  reasonsToggleBtn.addEventListener("click", () => {
-    reasonsListEl.classList.toggle("expanded");
+$("mark-safe").addEventListener("click", () => updateSafe(tab.url));
+$("undo-safe").addEventListener("click", () => updateSafe(tab.url, true));
+$("manual-mark-safe").addEventListener("click", () => updateSafe(manualUrl));
+$("manual-undo-safe").addEventListener("click", () => updateSafe(manualUrl, true));
+$("rescan").addEventListener("click", () => {
+  renderCurrent({ url: tab.url, status: "scanning" });
+  void send({ type: "SCAN_CURRENT_TAB", tabId: tab.id }).catch(() => renderCurrent({ url: tab.url, status: "error" }));
+});
+
+document.querySelectorAll(".tab").forEach(button => button.addEventListener("click", () => {
+  if (manualBusy) return;
+  scanType = button.dataset.type;
+  document.querySelectorAll(".tab").forEach(other => {
+    other.classList.toggle("selected", other === button);
+    other.setAttribute("aria-pressed", String(other === button));
   });
+  $("manual-input").placeholder = scanType === "url" ? "Paste a website address…" : `Paste ${scanType === "sms" ? "a text message" : scanType === "review" ? "a review" : "an email"}…`;
+  $("manual-scan").textContent = `Scan ${scanType === "sms" ? "SMS" : scanType === "url" ? "URL" : scanType}`;
+  $("manual-result").hidden = true;
+  $("manual-error").hidden = true;
+}));
 
-  const manualReasonsToggleBtn = document.getElementById("manual-reasons-toggle");
-  const manualReasonsListEl = document.getElementById("manual-reasons-list");
-  manualReasonsToggleBtn.addEventListener("click", () => {
-    manualReasonsListEl.classList.toggle("expanded");
-  });
-
-  const historyToggleBtn = document.getElementById("history-toggle");
-  const historyListEl = document.getElementById("history-list");
-  historyToggleBtn.addEventListener("click", () => {
-    historyListEl.classList.toggle("expanded");
-  });
-
-  markSafeBtn.addEventListener("click", () => {
-    chrome.runtime.sendMessage({ type: "REPORT_SAFE", url: currentTabUrl }, (res) => {
-      if (res && res.success) {
-        markSafeBtn.style.display = "none";
-        markSafeMsg.style.display = "block";
-      }
-    });
-  });
-
-  const tabBtns = document.querySelectorAll(".tab-btn");
-  const manualInputEl = document.getElementById("manual-input");
-  const manualScanBtn = document.getElementById("manual-scan-btn");
-  const manualScanResultEl = document.getElementById("manual-scan-result");
-  const manualScanLoadingEl = document.getElementById("manual-scan-loading");
-
-  const manBadge = document.getElementById("manual-risk-badge");
-  const manScore = document.getElementById("manual-score-value");
-  const manProgress = document.getElementById("manual-score-progress");
-
-  let activeTab = "url";
-
-  tabBtns.forEach(btn => {
-    btn.addEventListener("click", () => {
-      tabBtns.forEach(b => b.classList.remove("active"));
-      btn.classList.add("active");
-      activeTab = btn.dataset.tab;
-      
-      if (activeTab === "url") manualInputEl.placeholder = "Paste URL here to scan...";
-      if (activeTab === "email") manualInputEl.placeholder = "Paste EMAIL content here...";
-      if (activeTab === "sms") manualInputEl.placeholder = "Paste SMS content here...";
-      
-      manualScanResultEl.style.display = "none";
-    });
-  });
-
-  manualScanBtn.addEventListener("click", async () => {
-    const text = manualInputEl.value.trim();
-    if (!text) return;
-
-    manualScanResultEl.style.display = "none";
-    manualScanLoadingEl.style.display = "block";
-
-    let payload = {};
-    let endpoint = "";
-
-    if (activeTab === "url") {
-      endpoint = "http://127.0.0.1:8000/scan/url";
-      payload = { url: text };
-    } else {
-      chrome.runtime.sendMessage({ type: "SCAN_TEXT", text: text, scanType: activeTab }, (res) => {
-        manualScanLoadingEl.style.display = "none";
-        if (res && res.risk_level) {
-          renderResult(res, manualScanResultEl, {
-            badge: manBadge,
-            score: manScore,
-            progress: manProgress,
-            reasonsList: manualReasonsListEl
-          });
-        } else {
-          alert(res.error || "Failed to scan text");
-        }
-      });
-      return;
-    }
-
-    try {
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      manualScanLoadingEl.style.display = "none";
-      renderResult(data, manualScanResultEl, {
-        badge: manBadge,
-        score: manScore,
-        progress: manProgress,
-        reasonsList: manualReasonsListEl
-      });
-    } catch (err) {
-      console.error(err);
-      manualScanLoadingEl.style.display = "none";
-      alert("Error reaching backend");
-    }
-  });
-
-  chrome.runtime.sendMessage({ type: "GET_HISTORY" }, (history) => {
-    if (history && history.length > 0) {
-      historyListEl.innerHTML = "";
-      history.slice(0, 5).forEach(item => {
-        const div = document.createElement("div");
-        div.className = "history-item";
-        
-        let displayUrl = item.url;
-        if (displayUrl.length > 30) displayUrl = displayUrl.substring(0, 30) + "...";
-        
-        const time = new Date(item.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
-        div.innerHTML = `
-          <div class="history-dot" style="background-color: ${getRiskColor(item.risk_level)}"></div>
-          <div class="history-url">${displayUrl}</div>
-          <div class="history-time">${time}</div>
-        `;
-        div.addEventListener("click", () => {
-          chrome.tabs.create({ url: item.url });
-        });
-        historyListEl.appendChild(div);
-      });
-    } else {
-      historyListEl.innerHTML = "<div style='font-size: 12px; color: var(--text-muted); padding: 8px;'>No recent scans.</div>";
-    }
-  });
-
-  function renderResult(data, containerEl, els) {
-    containerEl.style.display = "block";
-    const riskLevelStr = (data.risk_level || "UNKNOWN").toUpperCase();
-    const riskColor = getRiskColor(riskLevelStr);
-    
-    if (els.badge) {
-      els.badge.textContent = riskLevelStr;
-      els.badge.style.backgroundColor = riskColor;
-    }
-    
-    let rawScore = data.risk_score !== undefined ? data.risk_score : 0;
-    let scorePerc = rawScore <= 1 ? rawScore * 100 : rawScore;
-    
-    if (els.score) els.score.textContent = `${Math.round(scorePerc)}%`;
-    if (els.progress) {
-      els.progress.style.width = `${Math.round(scorePerc)}%`;
-      els.progress.style.backgroundColor = riskColor;
-    }
-
-    if (els.confidence && data.confidence !== undefined) {
-      let calcConf = data.confidence <= 1 ? data.confidence * 100 : data.confidence;
-      els.confidence.textContent = `${Math.round(calcConf)}%`;
-    }
-
-    if (els.reasonsList) {
-      const reasons = data.reasons || [];
-      if (reasons.length > 0) {
-        els.reasonsList.innerHTML = `<ul>${reasons.map(r => `<li>${r}</li>`).join('')}</ul>`;
-      } else {
-        els.reasonsList.innerHTML = "<div>No specific reasons found.</div>";
-      }
-    }
-
-    if (els.warningBar) {
-      if (riskLevelStr === "HIGH" || riskLevelStr === "CRITICAL" || riskLevelStr === "PHISHING" || riskLevelStr === "MALWARE") {
-        els.warningBar.style.display = "block";
-      } else {
-        els.warningBar.style.display = "none";
-      }
-    }
-
-    if (els.markSafe) {
-      if (riskLevelStr === "HIGH" || riskLevelStr === "CRITICAL" || riskLevelStr === "PHISHING" || riskLevelStr === "MALWARE") {
-        els.markSafe.style.display = "block";
-      } else {
-        els.markSafe.style.display = "none";
-      }
-    }
+$("manual-scan").addEventListener("click", async () => {
+  const text = $("manual-input").value.trim();
+  $("manual-error").hidden = true;
+  if (text.length < (scanType === "review" ? 5 : 3)) {
+    $("manual-error").textContent = "Add some content to scan first.";
+    $("manual-error").hidden = false;
+    return;
+  }
+  manualBusy = true;
+  manualWaking = false;
+  $("manual-scan").disabled = true;
+  document.querySelectorAll(".tab").forEach(button => { button.disabled = true; });
+  $("manual-loading").hidden = false;
+  $("manual-loading-text").textContent = "Scanning…";
+  $("manual-result").hidden = true;
+  status();
+  const timer = setTimeout(() => {
+    manualWaking = true;
+    $("manual-loading-text").textContent = "Waking up scanner… Your scan will continue shortly.";
+    status();
+  }, 3500);
+  try {
+    manualUrl = scanType === "url" ? normalizeUrl(/^[a-z][a-z\d+.-]*:\/\//i.test(text) ? text : `https://${text}`) : "";
+    const response = await send(manualUrl ? { type: "SCAN_URL_SILENT", url: manualUrl } : { type: "SCAN_TEXT", scanType, text });
+    manualResult = manualUrl ? response : response?.data;
+    if (!manualResult?.risk_level) throw new Error();
+    render("manual", manualResult);
+    currentState = currentState === "error" ? "ready" : currentState;
+    await loadLists();
+  } catch {
+    $("manual-error").textContent = "We couldn't finish this scan. Check your input and connection, then try again.";
+    $("manual-error").hidden = false;
+  } finally {
+    clearTimeout(timer);
+    manualBusy = false;
+    $("manual-scan").disabled = false;
+    document.querySelectorAll(".tab").forEach(button => { button.disabled = false; });
+    $("manual-loading").hidden = true;
+    status();
   }
 });
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "session" && tab && changes[String(tab.id)]) renderCurrent(changes[String(tab.id)].newValue);
+  if (area === "local") void loadLists();
+});
+
+try {
+  [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  $("current-url").textContent = safeDomain(tab?.url || "") || "Browser page";
+  $("current-url").title = tab?.url || "";
+  if (normalizeCurrent()) {
+    const result = await send({ type: "GET_CURRENT_SCAN", tabId: tab.id });
+    renderCurrent(result);
+    if (!result) $("rescan").click();
+  } else {
+    renderCurrent(null);
+    $("rescan").disabled = true;
+    $("current-empty").textContent = "Open a website to check it. You can still scan content below.";
+  }
+  await loadLists();
+} catch {
+  renderCurrent(null);
+}
