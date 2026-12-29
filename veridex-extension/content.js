@@ -266,29 +266,16 @@ function injectLinkIcon(a, result) {
   const finalUrlSafe = result.final_url_safe !== undefined ? result.final_url_safe : (risk === "LOW" || risk === "SAFE");
   const redirectChain = result.redirect_chain || [];
 
-  let iconText, iconClass, titleText, color;
-
-  if (redirectCount === 0) {
-    if (risk === "CRITICAL" || risk === "HIGH" || risk === "PHISHING" || risk === "MALWARE") {
-      iconText = "✗"; iconClass = "veridex-link-danger"; titleText = "Veridex: Dangerous link"; color = "#ef4444";
-    } else if (risk === "MEDIUM" || risk === "MODERATE" || risk === "SUSPICIOUS") {
-      iconText = "⚠"; iconClass = "veridex-link-caution"; titleText = "Veridex: Proceed with caution"; color = "#f59e0b";
-    } else {
-      iconText = "✓"; iconClass = "veridex-link-safe"; titleText = "Veridex: Safe link — no redirects"; color = "#22c55e";
-    }
-  } else {
-    if (finalUrlSafe) {
-      iconText = "✓" + redirectCount; iconClass = "veridex-link-safe"; titleText = `Veridex: ${redirectCount} redirect(s), final URL is safe`; color = "#22c55e";
-    } else {
-      iconText = "✗" + redirectCount; iconClass = "veridex-link-danger"; titleText = `Veridex: ${redirectCount} redirect(s), final URL is NOT safe`; color = "#ef4444";
-    }
-  }
-
-  const span = document.createElement("span");
-  const hasPill = redirectCount > 0;
-  span.className = `veridex-link-icon ${iconClass}${hasPill ? " veridex-link-icon--pill" : ""}`;
-  span.textContent = iconText;
-  span.title = titleText;
+  if (!isContentLink(a) || !["MEDIUM", "MODERATE", "SUSPICIOUS", "HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(risk)) return;
+  if (a.nextElementSibling?.classList.contains("veridex-link-icon")) return;
+  const dangerous = ["HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(risk);
+  const color = dangerous ? "#ef4444" : "#f59e0b";
+  const span = document.createElement("button");
+  span.type = "button";
+  span.className = `veridex-link-icon ${dangerous ? "veridex-link-danger" : "veridex-link-caution"}`;
+  span.textContent = dangerous ? "Risky link" : "Check link";
+  span.title = "Veridex: check this link before sharing personal information";
+  span.setAttribute("aria-label", span.title);
 
   span.addEventListener("click", (e) => {
     e.preventDefault();
@@ -362,19 +349,21 @@ function injectLinkIcon(a, result) {
   }
 }
 
+function isContentLink(a) {
+  if (!a || !a.isConnected || !a.getClientRects().length || !a.textContent.trim()) return false;
+  if (a.closest('nav, header, footer, [role="navigation"], [role="button"], [contenteditable="true"]')) return false;
+  try {
+    const url = new URL(a.href);
+    if (!["http:", "https:"].includes(url.protocol) || url.hostname === location.hostname) return false;
+    if (["localhost", "127.0.0.1"].includes(url.hostname)) return false;
+  } catch { return false; }
+  return !!a.closest('.a3s, [role="document"], .allowTextSelection, .message-in') ||
+    (!!a.closest("#search") && !!a.querySelector("h3"));
+}
+
 function scanGlobalLinks() {
-  const links = Array.from(document.querySelectorAll("a[href]")).filter(a => {
-    if (a.dataset.veridexScanned) return false;
-    const href = a.href;
-    try {
-      const url = new URL(href);
-      if (['mailto:', 'tel:', 'javascript:', 'chrome:', 'chrome-extension:', 'about:', 'file:', 'data:'].includes(url.protocol)) return false;
-      if (['localhost', '127.0.0.1'].includes(url.hostname)) return false;
-      if (url.hostname === window.location.hostname) return false;
-      if (href.startsWith('#')) return false;
-      return true;
-    } catch { return false; }
-  });
+  const links = Array.from(document.querySelectorAll('.a3s a[href], [role="document"] a[href], .allowTextSelection a[href], .message-in a[href], #search a[href]'))
+    .filter(a => !a.dataset.veridexScanned && isContentLink(a));
 
   if (links.length === 0) return;
 
@@ -392,7 +381,7 @@ function scanGlobalLinks() {
       continue;
     }
 
-    if (!globalScannedUrls.has(url) && newUrlsThisSweep.size < 50) {
+    if (!globalScannedUrls.has(url) && newUrlsThisSweep.size < 20) {
       newUrlsThisSweep.add(url);
       globalScannedUrls.add(url);
     } else if (globalScannedUrls.has(url) && !newUrlsThisSweep.has(url)) {
@@ -415,7 +404,7 @@ function scanGlobalLinks() {
         if (!result) return;
         urlResultCache[url] = result;
         document.querySelectorAll('a[href]').forEach(a => {
-          if (a.href === url && a.dataset.veridexScanned !== "true") {
+          if (a.href === url && isContentLink(a) && a.dataset.veridexScanned !== "true") {
             a.dataset.veridexScanned = "true";
             injectLinkIcon(a, result);
           }

@@ -360,3 +360,24 @@
   font-size: 10px !important;
   color: #9ca3af !important;
 }
+
+.veridex-link-icon {
+  width: auto !important;
+  height: 20px !important;
+  padding: 0 6px !important;
+  border: 1px solid currentColor !important;
+  border-radius: 5px !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  font-style: normal !important;
+  font-family: system-ui, sans-serif !important;
+  text-transform: none !important;
+  letter-spacing: normal !important;
+  transform: none !important;
+  direction: ltr !important;
+  writing-mode: horizontal-tb !important;
+}
+.veridex-link-icon:hover { transform: none !important; }
+.ps-pill { font-family: system-ui, sans-serif !important; font-weight: 600 !important; letter-spacing: normal !important; }
+.ps-pill:hover { transform: none !important; }
+.ps-tooltip-risk { text-transform: none !important; letter-spacing: normal !important; }
