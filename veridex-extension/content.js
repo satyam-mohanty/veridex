@@ -265,16 +265,23 @@ function injectLinkIcon(a, result) {
   const finalUrlSafe = result.final_url_safe !== undefined ? result.final_url_safe : (risk === "LOW" || risk === "SAFE");
   const redirectChain = result.redirect_chain || [];
 
-  if (!isContentLink(a) || !["MEDIUM", "MODERATE", "SUSPICIOUS", "HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(risk)) return;
+  if (!isContentLink(a)) return;
   if (a.nextElementSibling?.classList.contains("veridex-link-icon")) return;
   const dangerous = ["HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(risk);
-  const color = dangerous ? "#ef4444" : "#f59e0b";
-  const span = document.createElement("button");
-  span.type = "button";
-  span.className = `veridex-link-icon ${dangerous ? "veridex-link-danger" : "veridex-link-caution"}`;
-  span.textContent = dangerous ? "Risky link" : "Check link";
-  span.title = "Veridex: check this link before sharing personal information";
+  const safe = ["LOW", "SAFE"].includes(risk);
+  const known = safe || dangerous || ["MEDIUM", "MODERATE", "SUSPICIOUS"].includes(risk);
+  const color = safe ? "#22c55e" : dangerous ? "#ef4444" : known ? "#f59e0b" : "#9ca3af";
+  const span = document.createElement("span");
+  span.className = `veridex-link-icon ${safe ? "veridex-link-safe" : dangerous ? "veridex-link-danger" : "veridex-link-caution"}`;
+  const caption = safe ? "Low risk" : dangerous ? "High risk" : known ? "Caution" : "Not checked";
+  span.textContent = `${safe ? "✓" : known ? "!" : "?"}${redirectCount ? ` ${redirectCount}` : ""}`;
+  span.title = `Veridex: ${caption}. ${redirectCount} redirect${redirectCount === 1 ? "" : "s"}. Click for details.`;
+  span.setAttribute("role", "button");
+  span.setAttribute("tabindex", "0");
   span.setAttribute("aria-label", span.title);
+  span.addEventListener("keydown", event => {
+    if (event.key === "Enter" || event.key === " ") { event.preventDefault(); span.click(); }
+  });
 
   span.addEventListener("click", (e) => {
     e.preventDefault();
@@ -287,14 +294,14 @@ function injectLinkIcon(a, result) {
 
     const hdr = document.createElement("div");
     hdr.className = "veridex-link-tooltip-header";
-    hdr.innerHTML = `<span style="color:${color}">${riskTitle(risk)}</span><span style="font-weight:normal;color:#9ca3af">${confidence}% confidence</span>`;
+    hdr.innerHTML = `<span style="color:${color}">${caption}</span><span style="font-weight:normal;color:#9ca3af">${result.user_override ? "Marked safe by you" : `${confidence}% confidence`}</span>`;
     tip.appendChild(hdr);
 
-    if (redirectCount > 0) {
+    {
       const rDiv = document.createElement("div");
       rDiv.className = "veridex-link-tooltip-redirects";
       rDiv.innerHTML = `<span style="font-weight:600;color:${finalUrlSafe ? '#22c55e' : '#ef4444'}">${redirectCount} redirect${redirectCount > 1 ? 's' : ''}</span>` +
-        `<span style="color:#9ca3af;margin-left:6px">→ final URL ${finalUrlSafe ? 'is safe' : 'is NOT safe'}</span>`;
+        `<span style="color:#9ca3af;margin-left:6px">→ destination ${finalUrlSafe ? 'looks low risk' : 'needs checking'}</span>`;
       tip.appendChild(rDiv);
 
       if (redirectChain.length > 0) {
@@ -337,7 +344,7 @@ function injectLinkIcon(a, result) {
 
     const r = span.getBoundingClientRect();
     tip.style.top = (r.bottom + 4) + "px";
-    tip.style.left = r.left + "px";
+    tip.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 340)) + "px";
     document.body.appendChild(tip);
   });
 

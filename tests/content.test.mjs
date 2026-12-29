@@ -40,9 +40,9 @@ test('visible message links and primary search results remain eligible', () => {
     assert.equal(vm.runInContext('isContentLink(link)', context), true);
   }
 });
-test('low-risk and unknown results never insert link badges', () => {
+test('ineligible controls never insert link badges', () => {
   const { context, created } = setup();
-  context.link = link({message:true});
+  context.link = link({control:true,message:true});
   for (const risk of ['LOW','SAFE','UNKNOWN']) {
     context.result = {risk_level:risk};
     vm.runInContext('injectLinkIcon(link, result)', context);
