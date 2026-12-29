@@ -1,9 +1,22 @@
 services:
   - type: web
     name: phishshield-api
-    env: python
+    runtime: python
+    rootDir: veridex
+    healthCheckPath: /health
+    plan: free
     buildCommand: "pip install -r backend/requirements.txt"
     startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT"
     envVars:
       - key: PYTHON_VERSION
-        value: 3.11.0
+        value: 3.11.9
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: OMP_NUM_THREADS
+        value: "1"
+      - key: OPENBLAS_NUM_THREADS
+        value: "1"
+      - key: MPLCONFIGDIR
+        value: /tmp/veridex-matplotlib
