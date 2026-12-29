@@ -266,7 +266,7 @@ function injectLinkIcon(a, result) {
   const redirectChain = result.redirect_chain || [];
 
   if (!isContentLink(a)) return;
-  if (a.nextElementSibling?.classList.contains("veridex-link-icon")) return;
+  if (a.nextElementSibling?.classList.contains("veridex-link-icon") || a.querySelector("h3")?.querySelector?.(".veridex-link-icon")) return;
   const dangerous = ["HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(risk);
   const safe = ["LOW", "SAFE"].includes(risk);
   const known = safe || dangerous || ["MEDIUM", "MODERATE", "SUSPICIOUS"].includes(risk);
@@ -279,6 +279,13 @@ function injectLinkIcon(a, result) {
   span.setAttribute("role", "button");
   span.setAttribute("tabindex", "0");
   span.setAttribute("aria-label", span.title);
+  span.style.cssText = `all: initial !important; display: inline-flex !important; position: relative !important; vertical-align: middle !important; align-items: center !important; justify-content: center !important; margin: 0 0 0 6px !important; padding: 0 4px !important; min-width: 18px !important; height: 18px !important; border: 1px solid ${color} !important; border-radius: 9px !important; background: transparent !important; color: ${color} !important; cursor: pointer !important; transform: none !important; rotate: none !important; scale: none !important; translate: none !important; direction: ltr !important; writing-mode: horizontal-tb !important; animation: none !important; transition: none !important;`;
+  const glyph = document.createElement("span");
+  glyph.style.cssText = "all: initial; color: inherit; font: 600 11px/1 system-ui, sans-serif; direction: ltr; writing-mode: horizontal-tb; user-select: none;";
+  glyph.textContent = span.textContent;
+  glyph.setAttribute("aria-hidden", "true");
+  span.textContent = "";
+  span.attachShadow({ mode: "open" }).appendChild(glyph);
   span.addEventListener("keydown", event => {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); span.click(); }
   });
@@ -348,7 +355,10 @@ function injectLinkIcon(a, result) {
     document.body.appendChild(tip);
   });
 
-  if (a.nextSibling) {
+  const heading = a.querySelector("h3");
+  if (heading) {
+    heading.appendChild(span);
+  } else if (a.nextSibling) {
     a.parentNode.insertBefore(span, a.nextSibling);
   } else {
     a.parentNode.appendChild(span);

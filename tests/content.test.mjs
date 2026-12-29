@@ -54,3 +54,33 @@ test('legacy technical messages are translated to plain language', () => {
   assert.doesNotMatch(vm.runInContext('displayReason("Matches model training data")', context), /model|training/i);
   assert.equal(vm.runInContext('riskTitle("MEDIUM")', context), 'Check this message');
 });
+
+test('eligible links show stable ticks, counts and clickable redirect chains', () => {
+  const context = vm.createContext({
+    document: { readyState: 'loading', addEventListener() {},
+      createElement() { return {style: {},children: [],listeners: {}, classList: {contains(){return false;}},
+        setAttribute(name,value){this[name]=value;}, addEventListener(name,handler){this.listeners[name]=handler;},
+        appendChild(child){this.children.push(child);}, append(...children){this.children.push(...children);},
+        attachShadow(){this.shadowRoot={appendChild: child=>{this.glyph=child;}};return this.shadowRoot;},
+        getBoundingClientRect(){return {bottom:10,left:10};}};},
+      createTextNode(text){return {textContent:text};}, body:{appendChild(tip){context.tooltip=tip;}}
+    }, location:{hostname:'www.google.com'}, window:{innerWidth:1200}, URL, console,setTimeout,clearTimeout
+  });
+  vm.runInContext(source,context);
+  const a = link({search:true,heading:true});
+  a.parentNode={insertBefore(badge){context.badge=badge;},appendChild(badge){context.badge=badge;}};
+  a.nextSibling={};
+  a.querySelector=()=>({appendChild(badge){context.badge=badge;}});
+  context.link=a;
+  context.result={risk_level:'LOW',confidence:.95,redirect_count:2,final_url_safe:true,
+    redirect_chain:['https://first.example/','https://second.example/','https://last.example/']};
+  vm.runInContext('injectLinkIcon(link,result)',context);
+  assert.equal(context.badge.glyph.textContent,'✓ 2');
+  assert.match(context.badge.style.cssText,/rotate: none !important/);
+  assert.equal(context.badge.role,'button');
+  context.badge.listeners.click({preventDefault(){},stopPropagation(){}});
+  assert.ok(context.tooltip.children.some(child=>child.className==='veridex-link-tooltip-chain' && child.children.length===3));
+  context.result={risk_level:'HIGH',confidence:.9,redirect_count:0};
+  vm.runInContext('injectLinkIcon(link,result)',context);
+  assert.equal(context.badge.glyph.textContent,'!');
+});
