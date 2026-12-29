@@ -1,6 +1,7 @@
 import { API_BASE_URL, REQUEST_TIMEOUT_MS, REQUEST_ATTEMPTS, normalizeUrl, safeDomain } from "./config.js";
 
 const inFlight = new Map();
+const textScans = new Map();
 const generations = new Map();
 const tabWrites = new Map();
 let localWrites = Promise.resolve();
@@ -217,7 +218,17 @@ async function handleMessage(message, sender) {
     }
     case "SCAN_TEXT": {
       if (!["email", "sms", "review"].includes(message.scanType)) throw new Error("Choose a scan type.");
-      const data = await api(`/scan/${message.scanType}`, { text: message.text });
+      const key = JSON.stringify([message.scanType, message.text, message.includeExplanation !== false]);
+      let entry = textScans.get(key);
+      if (!entry || entry.expires < Date.now()) {
+        if (textScans.size >= 32) textScans.delete(textScans.keys().next().value);
+        entry = { expires: Date.now() + 30000, task: api(`/scan/${message.scanType}`, {
+          text: message.text, include_explanation: message.includeExplanation !== false
+        }) };
+        textScans.set(key, entry);
+        void entry.task.catch(() => { if (textScans.get(key) === entry) textScans.delete(key); });
+      }
+      const data = await entry.task;
       await addHistory("", data, message.scanType);
       return { success: true, data };
     }

@@ -3,10 +3,12 @@ from typing import List, Optional, Dict, Any, Literal
 
 
 class EmailScanRequest(BaseModel):
+    include_explanation: bool = True
     text: str = Field(..., min_length=3, max_length=20000, description="The email content to scan")
 
 
 class SMSScanRequest(BaseModel):
+    include_explanation: bool = True
     text: str = Field(..., min_length=3, max_length=20000, description="The SMS content to scan")
 
 

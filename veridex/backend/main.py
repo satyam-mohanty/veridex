@@ -88,7 +88,7 @@ def timestamp():
     return datetime.now(timezone.utc).isoformat()
 
 
-def text_result(text, input_type):
+def text_result(text, input_type, include_explanation=True):
     require_models()
     try:
         predictors = {"email": predict_email, "sms": predict_sms, "review": predict_review}
@@ -109,7 +109,7 @@ def text_result(text, input_type):
             reasons.append("This message may be misleading. Check who sent it before responding." if input_type != "review" else "This review may be unreliable. Compare it with other reviews.")
         else:
             reasons.append("No clear warning signs found.")
-        explanation = explain_email(text) if input_type == "email" else explain_sms(text) if input_type == "sms" else None
+        explanation = (explain_email(text) if input_type == "email" else explain_sms(text) if input_type == "sms" else None) if include_explanation else None
         return ScanResponse(
             input_type=input_type, label=label, confidence=confidence,
             risk_level=level, risk_score=score, reasons=reasons,
@@ -124,12 +124,12 @@ def text_result(text, input_type):
 
 @app.post("/scan/email", response_model=ScanResponse)
 def scan_email(request: EmailScanRequest):
-    return text_result(request.text, "email")
+    return text_result(request.text, "email", request.include_explanation)
 
 
 @app.post("/scan/sms", response_model=ScanResponse)
 def scan_sms(request: SMSScanRequest):
-    return text_result(request.text, "sms")
+    return text_result(request.text, "sms", request.include_explanation)
 
 
 @app.post("/scan/review", response_model=ScanResponse)

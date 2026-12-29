@@ -148,10 +148,8 @@ function injectBadge(bodyContainer, emailText, scanResult) {
     } else {
       target.appendChild(badge);
     }
-    console.log("[Veridex] Badge injected into .ha header row", scanResult.risk_level);
   } else {
     bodyContainer.parentNode.insertBefore(badge, bodyContainer);
-    console.log("[Veridex] Badge injected (fallback before body)", scanResult.risk_level);
   }
 }
 
@@ -176,17 +174,18 @@ function scanContainer(container) {
 
   const text = container.innerText.trim();
   if (text.length < 20) return;
+  if (text.length > 20000) return;
 
   container.dataset.veridexScanned = "pending";
   scannedNodes.add(container);
 
-  console.log("[Veridex] Scanning email, length=", text.length);
 
+  let scanTimeout;
   const p = new Promise((resolve, reject) => {
     if (!isContextAlive()) { reject(new Error("Context invalidated")); return; }
     try {
       chrome.runtime.sendMessage(
-        { type: "SCAN_TEXT", text: text, scanType: "email" },
+        { type: "SCAN_TEXT", text: text, scanType: "email", includeExplanation: false },
         (resp) => {
           if (chrome.runtime.lastError) {
             reject(new Error(chrome.runtime.lastError.message));
@@ -212,7 +211,7 @@ function scanContainer(container) {
   }).catch((err) => {
     delete container.dataset.veridexScanned;
     scannedNodes.delete(container);
-  });
+  }).finally(() => clearTimeout(scanTimeout));
 }
 
 const GMAIL_BODY_SELECTORS = [".a3s"];
@@ -242,7 +241,7 @@ function processScanQueue() {
   const batch = scanQueue.splice(0, 3);
   batch.forEach(job => job());
   if (scanQueue.length > 0) {
-    scanQueueTimer = setTimeout(processScanQueue, 400);
+    scanQueueTimer = setTimeout(processScanQueue, 100);
   } else {
     scanQueueTimer = null;
   }
@@ -251,7 +250,7 @@ function processScanQueue() {
 function enqueueScan(job) {
   scanQueue.push(job);
   if (!scanQueueTimer) {
-    scanQueueTimer = setTimeout(processScanQueue, 400);
+    scanQueueTimer = setTimeout(processScanQueue, 100);
   }
 }
 
@@ -631,7 +630,6 @@ function scanEcommerceReviews() {
   const reviewSelectors = [
     '[data-hook="review"]', 
     '.a-section.review', 
-    '.review', 
     '[itemprop="review"]',
     '.yotpo-review',
     '.jdgm-rev',
@@ -693,26 +691,32 @@ function init() {
                     window.location.hostname === "outlook.office365.com";
   const isWhatsApp = window.location.hostname === "web.whatsapp.com";
 
-  const sweep = debounce(() => {
-    if (isGmail)   sweepGmail();
+  const runSweep = () => {
+    if (isGmail) sweepGmail();
     if (isOutlook) sweepOutlook();
     if (isWhatsApp) scanWhatsApp();
-    
     scanEcommerceReviews();
-    
     scanGlobalLinks();
-  }, 800);
-
-  const observer = new MutationObserver(sweep);
-  observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden", "aria-expanded", "open"] });
-
-  window.addEventListener("hashchange", () => { setTimeout(sweep, 800); });
-
-  const scrollSweep = debounce(scanGlobalLinks, 600);
-  window.addEventListener("scroll", scrollSweep, { passive: true });
-
-  setTimeout(sweep, 1500);
-  setTimeout(sweep, 3500);
+  };
+  let sweepTimer;
+  const scheduleSweep = () => {
+    if (sweepTimer) return;
+    sweepTimer = setTimeout(() => { sweepTimer = null; runSweep(); }, 200);
+  };
+  const observer = new MutationObserver(records => {
+    const externalChange = records.some(record => {
+      const target = record.target.nodeType === Node.ELEMENT_NODE ? record.target : record.target.parentElement;
+      if (target?.closest('.ps-pill, .ps-tooltip, .veridex-link-icon, .veridex-link-tooltip, [data-veridex-review-badge]')) return false;
+      return [...record.addedNodes, ...record.removedNodes].some(node =>
+        node.nodeType === Node.ELEMENT_NODE && !node.matches('.ps-pill, .ps-tooltip, .veridex-link-icon, .veridex-link-tooltip, [data-veridex-review-badge]'));
+    });
+    if (externalChange) scheduleSweep();
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  window.addEventListener("hashchange", scheduleSweep);
+  window.addEventListener("popstate", scheduleSweep);
+  window.addEventListener("scroll", scheduleSweep, { passive: true });
+  scheduleSweep();
 }
 
 if (document.readyState === "loading") {
