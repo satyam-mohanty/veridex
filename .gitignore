@@ -1,2 +1,12 @@
 veridex/data/email_data.csv
 veridex/data/malicious_url.csv
+
+.venv/
+__pycache__/
+*.zip
+
+dist/
+
+.env
+.env.local
+*.sqlite3
