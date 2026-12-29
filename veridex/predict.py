@@ -4,6 +4,8 @@ import os
 import tldextract
 import gc
 import threading
+from urllib.parse import urlsplit
+from url_features import extract_url_features, compute_url_risk_score
 
 _domain_extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
@@ -193,7 +195,25 @@ def predict_sms(text: str) -> dict:
     }
 
 
+REFERENCE_HOSTS = frozenset({"iana.org", "www.iana.org"})
+
+
 def predict_url(url: str) -> dict:
+    parsed = urlsplit(url)
+    hostname = (parsed.hostname or "").lower().rstrip(".")
+    if (
+        parsed.scheme == "https"
+        and hostname in REFERENCE_HOSTS
+        and not parsed.username
+        and not parsed.password
+        and parsed.port in {None, 443}
+        and compute_url_risk_score(extract_url_features(url)) == 0
+    ):
+        return {
+            "label": "legitimate",
+            "confidence": 0.0,
+            "suspicious_features": ["Recognized IANA reference hostname on HTTPS with no heuristic warning signals. This is a curated exception, not model confidence."],
+        }
     root_domain = _extract_root_domain(url)
     if root_domain in TRUSTED_DOMAINS:
         return {
