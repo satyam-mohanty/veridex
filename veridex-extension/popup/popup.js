@@ -31,7 +31,7 @@ function render(prefix, result) {
   $(`${prefix}-progress`).value = Math.min(100, Math.max(0, result.risk_score || 0));
   $(`${prefix}-reasons`).replaceChildren(...(result.reasons?.length ? result.reasons : ["No suspicious signals detected. A low score does not guarantee safety."]).map(reason => {
     const item = document.createElement("li");
-    item.textContent = reason;
+    item.textContent = /training|model|signature|template/i.test(reason) ? "Something looks unusual. Check the sender or website before continuing." : reason;
     return item;
   }));
   if (prefix === "current") {

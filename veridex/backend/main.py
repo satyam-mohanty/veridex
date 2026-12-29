@@ -106,9 +106,9 @@ def text_result(text, input_type):
         if suspicious and keywords:
             reasons.append(f"Suspicious keywords detected: {', '.join(keywords)}")
         if suspicious:
-            reasons.append("Content resembles suspicious patterns in the model's training data.")
+            reasons.append("This message may be misleading. Check who sent it before responding." if input_type != "review" else "This review may be unreliable. Compare it with other reviews.")
         else:
-            reasons.append("No strong suspicious patterns detected by the model.")
+            reasons.append("No clear warning signs found.")
         explanation = explain_email(text) if input_type == "email" else explain_sms(text) if input_type == "sms" else None
         return ScanResponse(
             input_type=input_type, label=label, confidence=confidence,
@@ -146,7 +146,7 @@ def url_result(value):
         return ScanResponse(
             input_type="url", label="legitimate", confidence=0,
             risk_level="LOW", risk_score=0,
-            reasons=["This hostname is on the administrator-reviewed safe list; no model confidence is available."],
+            reasons=["This site is on the shared safe list."],
             scan_timestamp=timestamp(),
         )
     require_models()
@@ -165,7 +165,7 @@ def url_result(value):
             score, label = heuristic_score, "phishing"
             level = "CRITICAL" if score >= 85 else "HIGH" if score >= 70 else "MEDIUM" if score >= 50 else "LOW"
         if label == "phishing" and not reasons:
-            reasons.append("URL characters resemble phishing patterns in the model's training data.")
+            reasons.append("This link looks suspicious. Check the address before opening it.")
         return ScanResponse(
             input_type="url", label=label, confidence=confidence,
             risk_level=level, risk_score=score, reasons=reasons, scan_timestamp=timestamp(),

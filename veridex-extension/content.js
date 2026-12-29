@@ -1,3 +1,14 @@
+function riskTitle(risk) {
+  return ["CRITICAL", "HIGH", "PHISHING", "MALWARE"].includes(risk) ? "Possible scam" :
+    ["MEDIUM", "MODERATE", "SUSPICIOUS"].includes(risk) ? "Check this message" : "No warning signs";
+}
+
+function displayReason(reason) {
+  return /training|model|signature|template/i.test(reason)
+    ? "Something looks unusual. Check the sender and links before responding."
+    : reason;
+}
+
 function debounce(fn, ms) {
   let t;
   return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
@@ -21,11 +32,11 @@ function createBadge(scanResult, emailText) {
 
   let dotColor, pillText, pillClass;
   if (risk === "CRITICAL" || risk === "HIGH") {
-    dotColor = "#ef4444"; pillText = "Suspicious"; pillClass = "ps-pill--danger";
+    dotColor = "#ef4444"; pillText = "Possible scam"; pillClass = "ps-pill--danger";
   } else if (risk === "MEDIUM") {
-    dotColor = "#f59e0b"; pillText = "Caution";    pillClass = "ps-pill--warn";
+    dotColor = "#f59e0b"; pillText = "Check message";    pillClass = "ps-pill--warn";
   } else {
-    dotColor = "#22c55e"; pillText = "Safe";        pillClass = "ps-pill--safe";
+    dotColor = "#22c55e"; pillText = "No warning signs";        pillClass = "ps-pill--safe";
   }
 
   const pill = document.createElement("button");
@@ -48,7 +59,7 @@ function createBadge(scanResult, emailText) {
     hdr.className = "ps-tooltip-header";
     hdr.innerHTML =
       `<span class="ps-tooltip-dot" style="background:${dotColor}"></span>` +
-      `<span class="ps-tooltip-risk">${risk}</span>` +
+      `<span class="ps-tooltip-risk">${riskTitle(risk)}</span>` +
       `<span class="ps-tooltip-conf">${confidence}% confidence</span>`;
     tip.appendChild(hdr);
 
@@ -57,7 +68,7 @@ function createBadge(scanResult, emailText) {
       ul.className = "ps-tooltip-reasons";
       reasons.forEach(r => {
         const li = document.createElement("li");
-        li.textContent = r;
+        li.textContent = displayReason(r);
         ul.appendChild(li);
       });
       tip.appendChild(ul);
@@ -290,7 +301,7 @@ function injectLinkIcon(a, result) {
 
     const hdr = document.createElement("div");
     hdr.className = "veridex-link-tooltip-header";
-    hdr.innerHTML = `<span style="color:${color}">${risk}</span><span style="font-weight:normal;color:#9ca3af">${confidence}% confidence</span>`;
+    hdr.innerHTML = `<span style="color:${color}">${riskTitle(risk)}</span><span style="font-weight:normal;color:#9ca3af">${confidence}% confidence</span>`;
     tip.appendChild(hdr);
 
     if (redirectCount > 0) {
@@ -326,7 +337,7 @@ function injectLinkIcon(a, result) {
       ul.className = "veridex-link-tooltip-reasons";
       reasons.forEach(r => {
         const li = document.createElement("li");
-        li.textContent = r;
+        li.textContent = displayReason(r);
         ul.appendChild(li);
       });
       tip.appendChild(ul);
@@ -456,7 +467,7 @@ function injectWABadge(msgContainer, result, fullText) {
     hdr.className = "ps-tooltip-header";
     hdr.innerHTML =
       `<span class="ps-tooltip-dot" style="background:${dotColor}"></span>` +
-      `<span class="ps-tooltip-risk">${risk}</span>` +
+      `<span class="ps-tooltip-risk">${riskTitle(risk)}</span>` +
       `<span class="ps-tooltip-conf">${confidence}% confidence</span>`;
     tip.appendChild(hdr);
 
@@ -493,7 +504,7 @@ function injectWABadge(msgContainer, result, fullText) {
       ul.className = "ps-tooltip-reasons";
       reasons.forEach(r => {
         const li = document.createElement("li");
-        li.textContent = r;
+        li.textContent = displayReason(r);
         ul.appendChild(li);
       });
       tip.appendChild(ul);
@@ -595,7 +606,7 @@ function scanWhatsApp() {
 function injectReviewBadge(container, result, text) {
   const isFake = result.label === "fake" || result.risk_level === "HIGH" || result.risk_level === "CRITICAL";
   
-  const pillText = isFake ? "Fake" : "Genuine";
+  const pillText = isFake ? "Possibly misleading" : "No warning signs";
   const bgColor = isFake ? "#ef4444" : "#22c55e";
 
   const badge = document.createElement("span");
