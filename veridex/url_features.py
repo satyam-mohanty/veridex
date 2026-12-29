@@ -2,13 +2,15 @@ import urllib.parse
 import re
 import tldextract
 
+_domain_extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
+
 
 def extract_url_features(url: str) -> dict:
     features = {}
     suspicious_flags = []
 
     parsed = urllib.parse.urlparse(url)
-    ext = tldextract.extract(url)
+    ext = _domain_extract(url)
 
     domain_full = f"{ext.domain}.{ext.suffix}" if ext.suffix else ext.domain
     subdomain_full = ext.subdomain

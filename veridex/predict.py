@@ -2,6 +2,10 @@ import pickle
 import re
 import os
 import tldextract
+import gc
+import threading
+
+_domain_extract = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=None)
 
 PHISHING_KEYWORDS = [
     "urgent",
@@ -30,21 +34,27 @@ def load_pkl(path):
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MODELS_DIR = os.path.join(BASE_DIR, "models")
 
-email_model = load_pkl(os.path.join(MODELS_DIR, "email_model.pkl"))
-email_vec = load_pkl(os.path.join(MODELS_DIR, "vectorizer_email.pkl"))
+def load_pair(model_name, vectorizer_name):
+    model = load_pkl(os.path.join(MODELS_DIR, model_name))
+    vectorizer = load_pkl(os.path.join(MODELS_DIR, vectorizer_name))
+    gc.collect()
+    return model, vectorizer
 
-sms_model = load_pkl(os.path.join(MODELS_DIR, "sms_model.pkl"))
-sms_vec = load_pkl(os.path.join(MODELS_DIR, "vectorizer_sms.pkl"))
 
-url_model = load_pkl(os.path.join(MODELS_DIR, "url_model.pkl"))
-url_vec = load_pkl(os.path.join(MODELS_DIR, "vectorizer_url.pkl"))
+email_model, email_vec = load_pair("email_model.pkl", "vectorizer_email.pkl")
+sms_model, sms_vec = load_pair("sms_model.pkl", "vectorizer_sms.pkl")
+url_model, url_vec = load_pair("url_model.pkl", "vectorizer_url.pkl")
+_review_lock = threading.Lock()
+_review_pair = None
 
-try:
-    review_model = load_pkl(os.path.join(MODELS_DIR, "review_model.pkl"))
-    review_vec = load_pkl(os.path.join(MODELS_DIR, "vectorizer_review.pkl"))
-except Exception as e:
-    review_model = None
-    review_vec = None
+
+def _load_review_pair():
+    global _review_pair
+    if _review_pair is None:
+        with _review_lock:
+            if _review_pair is None:
+                _review_pair = load_pair("review_model.pkl", "vectorizer_review.pkl")
+    return _review_pair
 
 TRUSTED_DOMAINS = {
     "google.com",
@@ -111,7 +121,7 @@ TRUSTED_DOMAINS = {
 def _extract_root_domain(url: str) -> str:
     """Extract root domain (e.g. 'github.com') from a URL."""
     try:
-        ext = tldextract.extract(url)
+        ext = _domain_extract(url)
         if ext.domain and ext.suffix:
             return f"{ext.domain}.{ext.suffix}".lower()
     except Exception:
@@ -205,14 +215,7 @@ def predict_url(url: str) -> dict:
 
 
 def predict_review(text: str) -> dict:
-    if not review_model or not review_vec:
-        # Fallback or error
-        return {
-            "label": "legitimate",
-            "confidence": 0.5,
-            "top_keywords": []
-        }
-    
+    review_model, review_vec = _load_review_pair()
     cleaned = _clean_text(text)
     vec = review_vec.transform([cleaned])
 
@@ -227,7 +230,6 @@ def predict_review(text: str) -> dict:
         "confidence": confidence,
         "top_keywords": _find_keywords(text),
     }
-
 
 if __name__ == "__main__":
     print("=== Testing predict.py ===\n")

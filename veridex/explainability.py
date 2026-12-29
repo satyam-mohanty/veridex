@@ -1,24 +1,8 @@
-import os
-import pickle
 import re
 from sklearn.pipeline import make_pipeline
 from sklearn.base import BaseEstimator, TransformerMixin
 from lime.lime_text import LimeTextExplainer
-
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-MODELS_DIR = os.path.join(BASE_DIR, "models")
-
-
-def load_pkl(path):
-    with open(path, "rb") as f:
-        return pickle.load(f)
-
-
-email_model = load_pkl(os.path.join(MODELS_DIR, "email_model.pkl"))
-email_vec = load_pkl(os.path.join(MODELS_DIR, "vectorizer_email.pkl"))
-
-sms_model = load_pkl(os.path.join(MODELS_DIR, "sms_model.pkl"))
-sms_vec = load_pkl(os.path.join(MODELS_DIR, "vectorizer_sms.pkl"))
+from predict import email_model, email_vec, sms_model, sms_vec
 
 
 class TextCleaner(BaseEstimator, TransformerMixin):
@@ -48,7 +32,7 @@ def explain_email(text: str, num_features: int = 8) -> list:
     explainer = LimeTextExplainer(class_names=["legitimate", "phishing"])
     try:
         exp = explainer.explain_instance(
-            text, email_pipeline.predict_proba, num_features=num_features, labels=(1,)
+            text, email_pipeline.predict_proba, num_features=num_features, labels=(1,), num_samples=500
         )
         features = exp.as_list(label=1)
 
@@ -70,7 +54,7 @@ def explain_sms(text: str, num_features: int = 6) -> list:
     explainer = LimeTextExplainer(class_names=["legitimate", "phishing"])
     try:
         exp = explainer.explain_instance(
-            text, sms_pipeline.predict_proba, num_features=num_features, labels=(1,)
+            text, sms_pipeline.predict_proba, num_features=num_features, labels=(1,), num_samples=500
         )
         features = exp.as_list(label=1)
 
