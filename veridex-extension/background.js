@@ -178,6 +178,35 @@ async function changeSafe(url, remove) {
 
 async function handleMessage(message, sender) {
   switch (message.type) {
+    case "OPEN_LINK_WARNING": {
+      if (!sender.tab?.id) throw new Error("A website tab is required.");
+      const url = normalizeUrl(message.url);
+      const id = crypto.randomUUID();
+      const saved = await chrome.storage.session.get(null);
+      const existing = Object.keys(saved).filter(key => key.startsWith("link_warning_"));
+      if (existing.length >= 50) await chrome.storage.session.remove(existing.slice(0, existing.length - 49));
+      const result = message.result || {};
+      await chrome.storage.session.set({ [`link_warning_${id}`]: {
+        url, tabId: sender.tab.id, expires: Date.now() + 30 * 60 * 1000,
+        result: { final_url: result.final_url || url, redirect_chain: (result.redirect_chain || [url]).slice(0, 10), reasons: (result.reasons || []).slice(0, 8) }
+      } });
+      await chrome.tabs.update(sender.tab.id, { url: chrome.runtime.getURL(`warning/warning.html?id=${id}`) });
+      return { success: true };
+    }
+    case "GET_LINK_WARNING":
+    case "CONTINUE_LINK_WARNING": {
+      if (!sender.url?.startsWith(chrome.runtime.getURL("warning/warning.html")) || !/^[\w-]{36}$/.test(message.id || "")) throw new Error("Invalid warning request.");
+      const key = `link_warning_${message.id}`;
+      const record = (await chrome.storage.session.get(key))[key];
+      if (!record || record.expires < Date.now()) throw new Error("This warning has expired.");
+      if (sender.tab?.id && sender.tab.id !== record.tabId) throw new Error("Wrong tab.");
+      if (message.type === "CONTINUE_LINK_WARNING") {
+        await chrome.storage.session.remove(key);
+        return { url: record.url };
+      }
+      return record;
+    }
+
     case "GET_CURRENT_SCAN": {
       const key = String(message.tabId ?? sender.tab?.id);
       const result = (await chrome.storage.session.get(key))[key] || null;

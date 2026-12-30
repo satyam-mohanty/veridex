@@ -19,7 +19,7 @@ manifest = json.loads(manifest_path.read_text())
 manifest["host_permissions"] = [origin + "/*"]
 manifest["content_security_policy"] = {"extension_pages": f"script-src 'self'; object-src 'none'; style-src 'self'; connect-src {origin}"}
 manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
-files = ["manifest.json", "config.js", "background.js", "content.js", "content.css", "popup/popup.html", "popup/popup.css", "popup/popup.js", "icons/icon16.png", "icons/icon48.png", "icons/icon128.png"]
+files = ["manifest.json", "config.js", "background.js", "content.js", "content.css", "popup/popup.html", "popup/popup.css", "popup/popup.js", "icons/icon16.png", "icons/icon48.png", "icons/icon128.png", "warning/warning.html", "warning/warning.css", "warning/warning.js"]
 for name in files:
     if not (root / name).is_file():
         raise SystemExit(f"Missing required file: {name}")

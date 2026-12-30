@@ -160,6 +160,7 @@ function injectBadge(bodyContainer, emailText, scanResult) {
 }
 
 const scannedNodes = new WeakSet();
+const dangerousEmails = new WeakMap();
 
 function isContextAlive() {
   try {
@@ -217,6 +218,8 @@ function scanContainer(container) {
       scannedNodes.delete(container);
       return;
     }
+    if (["HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(resp.data.risk_level)) dangerousEmails.set(container, resp.data);
+    else dangerousEmails.delete(container);
     injectBadge(container, text, resp.data);
   }).catch((err) => {
     delete container.dataset.veridexScanned;
@@ -750,4 +753,29 @@ if (document.readyState === "loading") {
   document.addEventListener("DOMContentLoaded", init);
 } else {
   init();
+}
+
+window.addEventListener("click", interceptDangerousLink, true);
+window.addEventListener("auxclick", interceptDangerousLink, true);
+function interceptDangerousLink(event) {
+  if (typeof scanningPaused !== "undefined" && scanningPaused) return;
+  if (event.type === "auxclick" && event.button !== 1) return;
+  const anchor = event.composedPath().find(node => node?.tagName === "A" && node.href);
+  if (!anchor || !/^https?:\/\//i.test(anchor.href)) return;
+  const container = anchor.closest('.a3s, [role="document"], .allowTextSelection');
+  const linkResult = urlResultCache[anchor.href];
+  const result = ["HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(linkResult?.risk_level) ? linkResult : container && dangerousEmails.get(container);
+  if (!result || !isContextAlive()) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  chrome.runtime.sendMessage({ type: "OPEN_LINK_WARNING", url: anchor.href, result }, response => {
+    if (chrome.runtime.lastError || !response?.success) {
+      const notice = document.createElement("div");
+      notice.className = "ps-tooltip";
+      notice.textContent = "This link was stopped. Reload the page to check it again.";
+      notice.setAttribute("role", "alert");
+      document.body.appendChild(notice);
+      setTimeout(() => notice.remove(), 6000);
+    }
+  });
 }

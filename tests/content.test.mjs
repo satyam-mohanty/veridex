@@ -8,7 +8,7 @@ function setup() {
   let created = 0;
   const context = vm.createContext({
     document: { readyState: 'loading', addEventListener() {}, createElement() { created++; throw new Error('Unexpected annotation'); } },
-    location: { hostname: 'www.google.com' }, URL, console,
+    location: { hostname: 'www.google.com' }, window: {addEventListener() {}}, URL, console,
     setTimeout, clearTimeout
   });
   vm.runInContext(source, context);
@@ -64,7 +64,7 @@ test('eligible links show stable ticks, counts and clickable redirect chains', (
         attachShadow(){this.shadowRoot={appendChild: child=>{this.glyph=child;}};return this.shadowRoot;},
         getBoundingClientRect(){return {bottom:10,left:10};}};},
       createTextNode(text){return {textContent:text};}, body:{appendChild(tip){context.tooltip=tip;}}
-    }, location:{hostname:'www.google.com'}, window:{innerWidth:1200}, URL, console,setTimeout,clearTimeout
+    }, location:{hostname:'www.google.com'}, window:{innerWidth:1200,addEventListener(){}}, URL, console,setTimeout,clearTimeout
   });
   vm.runInContext(source,context);
   const a = link({search:true,heading:true});
@@ -84,3 +84,24 @@ test('eligible links show stable ticks, counts and clickable redirect chains', (
   vm.runInContext('injectLinkIcon(link,result)',context);
   assert.equal(context.badge.glyph.textContent,'!');
 });
+
+test('dangerous email links are intercepted before navigation; ordinary links are unchanged', () => {
+  const sent=[];
+  const container={};
+  const anchor={tagName:'A',href:'https://suspicious.example/',closest:()=>container};
+  const context=vm.createContext({
+    document:{readyState:'loading',addEventListener(){}},window:{addEventListener(){}},
+    chrome:{runtime:{id:'test',sendMessage(message,reply){sent.push(message);reply({success:true});}}},
+    setTimeout,clearTimeout,URL,console,container,anchor
+  });
+  vm.runInContext(source,context);
+  let stopped=0;
+  context.event={type:'click',button:0,composedPath:()=>[anchor],preventDefault(){stopped++;},stopImmediatePropagation(){}};
+  vm.runInContext('if (typeof scanningPaused !== "undefined") scanningPaused=false; interceptDangerousLink(event)',context);
+  assert.equal(stopped,0);
+  vm.runInContext('dangerousEmails.set(container,{risk_level:"HIGH",reasons:["Secret requested"]});interceptDangerousLink(event)',context);
+  assert.equal(stopped,1);
+  assert.equal(sent[0].type,'OPEN_LINK_WARNING');
+  assert.equal(sent[0].url,anchor.href);
+});
+
