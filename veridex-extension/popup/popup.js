@@ -28,6 +28,9 @@ function render(prefix, result) {
   root.dataset.tone = tone(result);
   $(`${prefix}-badge`).textContent = result.user_override ? "✓ Marked safe" : tone(result) === "safe" ? "✓ Safe · Low risk" : tone(result) === "warning" ? "⚠ Warning" : "⚠ High risk";
   $(`${prefix}-confidence`).textContent = result.user_override ? "Your preference" : `${Math.round(Math.min(1, Math.max(0, result.confidence || 0)) * 100)}% confidence`;
+  if (result.input_type === "email" && tone(result) === "safe" && result.category) {
+    $(`${prefix}-badge`).textContent = { promotional: "Promotional", transactional: "Transactional", banking: "Banking", general: "Message", spam: "Unwanted mail" }[result.category] || "Message";
+  }
   $(`${prefix}-score`).textContent = result.user_override ? "Overridden" : `${result.risk_score}/100`;
   $(`${prefix}-progress`).value = Math.min(100, Math.max(0, result.risk_score || 0));
   $(`${prefix}-reasons`).replaceChildren(...(result.reasons?.length ? result.reasons : ["No suspicious signals detected. A low score does not guarantee safety."]).map(reason => {

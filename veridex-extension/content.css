@@ -392,3 +392,5 @@
   opacity: 1 !important;
 }
 .veridex-link-tooltip { max-width: 330px !important; background: #1c1c1e !important; }
+
+.ps-pill--neutral { background: #f1f5f9 !important; color: #475569 !important; border-color: #cbd5e1 !important; }

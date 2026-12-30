@@ -41,6 +41,12 @@ function createBadge(scanResult, emailText) {
 
   const pill = document.createElement("button");
   pill.className = `ps-pill ${pillClass}`;
+  const categories = { promotional: "Promotional", transactional: "Transactional", banking: "Banking", general: "Message", spam: "Unwanted mail" };
+  if (!["HIGH", "CRITICAL", "PHISHING", "MALWARE"].includes(risk) && scanResult.category) {
+    pillText = categories[scanResult.category] || "Message";
+    dotColor = "#64748b";
+    pillClass = "ps-pill--neutral";
+  }
   pill.setAttribute("data-veridex-badge", "true");
   pill.title = `Veridex — ${risk}`;
   pill.innerHTML =
@@ -59,8 +65,8 @@ function createBadge(scanResult, emailText) {
     hdr.className = "ps-tooltip-header";
     hdr.innerHTML =
       `<span class="ps-tooltip-dot" style="background:${dotColor}"></span>` +
-      `<span class="ps-tooltip-risk">${riskTitle(risk)}</span>` +
-      `<span class="ps-tooltip-conf">${confidence}% confidence</span>`;
+      `<span class="ps-tooltip-risk">${risk === "HIGH" || risk === "CRITICAL" ? "Possible scam" : ({ promotional: "Promotional", transactional: "Transactional", banking: "Banking", general: "Message", spam: "Unwanted mail" }[scanResult.category] || riskTitle(risk))}</span>` +
+      `<span class="ps-tooltip-conf">${scanResult.category && risk === "LOW" ? "Email type" : `${confidence}% confidence`}</span>`;
     tip.appendChild(hdr);
 
     if (reasons.length > 0) {
@@ -184,8 +190,12 @@ function scanContainer(container) {
   const p = new Promise((resolve, reject) => {
     if (!isContextAlive()) { reject(new Error("Context invalidated")); return; }
     try {
+  const messageRoot = container.closest(".adn, .gs, [role='listitem']") || container.parentElement;
+  const sender = messageRoot?.querySelector("[email]")?.getAttribute("email") || "";
+  const subject = document.querySelector("h2.hP")?.textContent?.trim() || "";
+  const links = [...new Set(Array.from(container.querySelectorAll("a[href]")).map(a => a.href).filter(url => /^https?:/.test(url)))].slice(0, 20);
       chrome.runtime.sendMessage(
-        { type: "SCAN_TEXT", text: text, scanType: "email", includeExplanation: false },
+        { type: "SCAN_TEXT", text: text, scanType: "email", includeExplanation: false, sender, subject, links },
         (resp) => {
           if (chrome.runtime.lastError) {
             reject(new Error(chrome.runtime.lastError.message));
@@ -197,7 +207,7 @@ function scanContainer(container) {
     } catch (e) {
       reject(e);
     }
-    setTimeout(() => reject(new Error("Timeout")), 15000);
+    scanTimeout = setTimeout(() => reject(new Error("Timeout")), 55000);
   });
 
   p.then((resp) => {

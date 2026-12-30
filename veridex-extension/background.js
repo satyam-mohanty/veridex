@@ -218,12 +218,13 @@ async function handleMessage(message, sender) {
     }
     case "SCAN_TEXT": {
       if (!["email", "sms", "review"].includes(message.scanType)) throw new Error("Choose a scan type.");
-      const key = JSON.stringify([message.scanType, message.text, message.includeExplanation !== false]);
+      const key = JSON.stringify([message.scanType, message.text, message.sender || "", message.subject || "", message.links || [], message.includeExplanation !== false]);
       let entry = textScans.get(key);
       if (!entry || entry.expires < Date.now()) {
         if (textScans.size >= 32) textScans.delete(textScans.keys().next().value);
         entry = { expires: Date.now() + 30000, task: api(`/scan/${message.scanType}`, {
-          text: message.text, include_explanation: message.includeExplanation !== false
+          text: message.text, include_explanation: message.includeExplanation !== false,
+          ...(message.scanType === "email" ? { sender: message.sender || "", subject: message.subject || "", links: (message.links || []).slice(0, 20) } : {})
         }) };
         textScans.set(key, entry);
         void entry.task.catch(() => { if (textScans.get(key) === entry) textScans.delete(key); });
