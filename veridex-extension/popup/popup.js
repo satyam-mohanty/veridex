@@ -31,6 +31,7 @@ function render(prefix, result) {
   if (result.input_type === "email" && tone(result) === "safe" && result.category) {
     $(`${prefix}-badge`).textContent = { promotional: "Promotional", transactional: "Transactional", banking: "Banking", general: "Message", spam: "Unwanted mail" }[result.category] || "Message";
   }
+  if (result.input_type === "email" && tone(result) === "safe" && result.category) $(`${prefix}-confidence`).textContent = "Email type";
   $(`${prefix}-score`).textContent = result.user_override ? "Overridden" : `${result.risk_score}/100`;
   $(`${prefix}-progress`).value = Math.min(100, Math.max(0, result.risk_score || 0));
   $(`${prefix}-reasons`).replaceChildren(...(result.reasons?.length ? result.reasons : ["No suspicious signals detected. A low score does not guarantee safety."]).map(reason => {

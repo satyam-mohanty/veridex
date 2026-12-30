@@ -23,8 +23,17 @@ class EmailCategoryTests(unittest.TestCase):
         self.assertEqual(result['category'], 'banking')
         self.assertEqual(result['risk_level'], 'LOW')
 
+    def test_banking_authentication_notice_is_not_a_secret_request(self):
+        result = analyze_email('Your one-time code for signing in is 123456. Do not share it with anyone.', 'alerts@sbi.bank.in')
+        self.assertEqual(result['category'], 'banking')
+        self.assertEqual(result['risk_level'], 'LOW')
+
     def test_secret_request_overrides_promotion_and_brand(self):
         result = analyze_email('Special offer! Please send your OTP and password to receive this discount.', 'offers@zomato.com')
+        self.assertEqual(result['risk_level'], 'HIGH')
+
+    def test_account_threat_with_unrecognized_login_link(self):
+        result = analyze_email('Your account will be suspended. Verify your identity at the link to sign in.', links=['https://unrecognized.example/login'])
         self.assertEqual(result['risk_level'], 'HIGH')
 
     def test_lookalike_domain_not_trusted(self):

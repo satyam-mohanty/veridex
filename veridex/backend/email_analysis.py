@@ -60,11 +60,14 @@ def analyze_email(text, sender="", subject="", links=None):
     address = parseaddr(sender)[1]
     sender_host = address.rsplit("@", 1)[-1].lower() if "@" in address else ""
     recognized = known_domain(sender_host)
+    if recognized in BANKS and category == "general":
+        category = "banking"
     reasons = [{"promotional": "Offers, discounts or marketing content.", "transactional": "An order, receipt or payment update.", "banking": "An account or banking update.", "general": "An ordinary message or notification."}[category]]
     findings = []
     cleaned = re.sub(r"\b(?:never|do not|don't|will never|won't)\s+(?:ask you to\s+)?(?:share|send|provide|enter)\b[^.!?]*", "", text, flags=re.I)
     if re.search(r"\b(?:send|share|reply with|provide|confirm)\b.{0,45}\b(?:password|otp|pin|cvv|one.time (?:code|password))\b", cleaned, re.I | re.S):
         findings.append("The message asks you to share a password, payment code or other secret.")
+    credential_lure = bool(re.search(r"\b(?:account|access)\b.{0,60}\b(?:suspended|blocked|closed|disabled)\b", cleaned, re.I | re.S) and re.search(r"\b(?:verify|sign in|log in|login)\b", cleaned, re.I))
     candidates = list(links or []) + re.findall(r"https?://[^\s<>\"']+", text)
     from url_features import extract_url_features, compute_url_risk_score
     for value in list(dict.fromkeys(candidates))[:20]:
@@ -73,6 +76,8 @@ def analyze_email(text, sender="", subject="", links=None):
             if parsed.scheme not in {"http", "https"}:
                 continue
             host = (parsed.hostname or "").lower()
+            if credential_lure and not known_domain(host):
+                findings.append("The message threatens to block your account and directs you to an unrecognized sign-in address.")
             if parsed.username or parsed.password:
                 findings.append("A link disguises its destination using an address with an @ sign.")
             elif not known_domain(host) and compute_url_risk_score(extract_url_features(value)) >= 70:
