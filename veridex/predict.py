@@ -59,6 +59,8 @@ def _load_review_pair():
     return _review_pair
 
 TRUSTED_DOMAINS = {
+    "zomato.com", "swiggy.com", "swiggy.in",
+    "hdfc.bank.in", "hdfcbank.com", "icici.bank.in", "icicibank.com", "sbi.bank.in", "sbi.co.in",
     "google.com",
     "google.co.in",
     "google.co.uk",
@@ -123,6 +125,10 @@ TRUSTED_DOMAINS = {
 def _extract_root_domain(url: str) -> str:
     """Extract root domain (e.g. 'github.com') from a URL."""
     try:
+        host = (urlsplit(url).hostname or "").lower().rstrip(".")
+        for domain in ("hdfc.bank.in", "icici.bank.in", "sbi.bank.in"):
+            if host == domain or host.endswith("." + domain):
+                return domain
         ext = _domain_extract(url)
         if ext.domain and ext.suffix:
             return f"{ext.domain}.{ext.suffix}".lower()
