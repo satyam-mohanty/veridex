@@ -1,0 +1,110 @@
+{
+  "sources": [
+    {
+      "url": "https://spamassassin.apache.org/old/publiccorpus/20030228_easy_ham.tar.bz2",
+      "sha256": "2b7b65904bcfcc31d2b5f51946f2d261370b257402cbbd62930b46ab83367438"
+    },
+    {
+      "url": "https://spamassassin.apache.org/old/publiccorpus/20030228_easy_ham_2.tar.bz2",
+      "sha256": "b4bd3dc5ae5b40f38e99a0e41ad7d16b428b56e818e3a6ffa07330d62004dd38"
+    },
+    {
+      "url": "https://spamassassin.apache.org/old/publiccorpus/20030228_hard_ham.tar.bz2",
+      "sha256": "ce2ce67880643dbde65ea7f85bffbfe4417349c4bd80b6b0de56262ae6b0a9c9"
+    },
+    {
+      "url": "https://spamassassin.apache.org/old/publiccorpus/20030228_spam.tar.bz2",
+      "sha256": "c08debc32413804949a866be45ef78195cec2cbafd1da744ed76cdb860589743"
+    },
+    {
+      "url": "https://spamassassin.apache.org/old/publiccorpus/20050311_spam_2.tar.bz2",
+      "sha256": "44280a0e28bf7645b2279e8e42659271ad82c6f40bf8d364dbda7f1df344a765"
+    }
+  ],
+  "unique_messages": 5906,
+  "train_messages": 4724,
+  "test_messages": 1182,
+  "spam_labels": {
+    "legitimate": 4110,
+    "spam": 1796
+  },
+  "purpose_labels": {
+    "general": 4932,
+    "promotional": 837,
+    "transactional": 128,
+    "banking": 9
+  },
+  "spam_evaluation": {
+    "legitimate": {
+      "precision": 0.988984088127295,
+      "recall": 0.9817739975698664,
+      "f1-score": 0.9853658536585366,
+      "support": 823.0
+    },
+    "spam": {
+      "precision": 0.958904109589041,
+      "recall": 0.9749303621169917,
+      "f1-score": 0.9668508287292817,
+      "support": 359.0
+    },
+    "accuracy": 0.9796954314720813,
+    "macro avg": {
+      "precision": 0.973944098858168,
+      "recall": 0.978352179843429,
+      "f1-score": 0.9761083411939091,
+      "support": 1182.0
+    },
+    "weighted avg": {
+      "precision": 0.9798481217184684,
+      "recall": 0.9796954314720813,
+      "f1-score": 0.9797424239211404,
+      "support": 1182.0
+    }
+  },
+  "purpose_rule_agreement": {
+    "banking": {
+      "precision": 1.0,
+      "recall": 0.5,
+      "f1-score": 0.6666666666666666,
+      "support": 2.0
+    },
+    "general": {
+      "precision": 0.989406779661017,
+      "recall": 0.9396378269617707,
+      "f1-score": 0.9638802889576883,
+      "support": 994.0
+    },
+    "promotional": {
+      "precision": 0.7512953367875648,
+      "recall": 0.9354838709677419,
+      "f1-score": 0.8333333333333334,
+      "support": 155.0
+    },
+    "transactional": {
+      "precision": 0.5454545454545454,
+      "recall": 0.7741935483870968,
+      "f1-score": 0.64,
+      "support": 31.0
+    },
+    "accuracy": 0.934010152284264,
+    "macro avg": {
+      "precision": 0.8215391654757818,
+      "recall": 0.7873288115791524,
+      "f1-score": 0.7759700722394222,
+      "support": 1182.0
+    },
+    "weighted avg": {
+      "precision": 0.9465568587937515,
+      "recall": 0.934010152284264,
+      "f1-score": 0.9377639655024891,
+      "support": 1182.0
+    }
+  },
+  "limitations": [
+    "Real historical English emails, not modern Indian brand-specific mail.",
+    "Purpose labels are assigned by explicit rules, not independent human annotation. Purpose scores measure rule agreement, not verified real-world category accuracy.",
+    "Spam is not synonymous with phishing. Sender and link evidence must be evaluated separately.",
+    "Exact duplicate texts are removed before a stratified split; related campaign templates may remain across splits.",
+    "Raw messages are not redistributed in this repository."
+  ]
+}

@@ -129,7 +129,14 @@ def text_result(text, input_type, include_explanation=True):
 
 @app.post("/scan/email", response_model=ScanResponse)
 def scan_email(request: EmailScanRequest):
-    return text_result(request.text, "email", request.include_explanation)
+    require_models()
+    from backend.email_analysis import analyze_email
+    try:
+        result = analyze_email(request.text, request.sender, request.subject, request.links)
+        return ScanResponse(**result, scan_timestamp=timestamp())
+    except Exception:
+        logging.exception("Email analysis failed")
+        raise HTTPException(status_code=503, detail="Email analysis is temporarily unavailable.") from None
 
 
 @app.post("/scan/sms", response_model=ScanResponse)

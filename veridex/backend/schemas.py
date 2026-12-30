@@ -3,6 +3,9 @@ from typing import List, Optional, Dict, Any, Literal
 
 
 class EmailScanRequest(BaseModel):
+    sender: str = Field(default="", max_length=320)
+    subject: str = Field(default="", max_length=1000)
+    links: List[str] = Field(default_factory=list, max_length=20)
     include_explanation: bool = True
     text: str = Field(..., min_length=3, max_length=20000, description="The email content to scan")
 
@@ -21,6 +24,11 @@ class ReviewScanRequest(BaseModel):
 
 
 class ScanResponse(BaseModel):
+    category: Optional[str] = None
+    category_confidence: Optional[float] = None
+    sender_domain: Optional[str] = None
+    sender_recognized: bool = False
+    sender_authenticated: bool = False
     input_type: str
     label: str
     confidence: float
